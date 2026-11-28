@@ -1,6 +1,6 @@
 # Verbl
 
-**Words into action.** Verbl is a voice-first commerce operating system for merchant-operated counters. The M1 prototype provides a branded initialization screen and persistent SQLite catalogues and drafts for a sweet shop and a grocery store.
+**Words into action.** Verbl is a voice-first commerce operating system for merchant-operated counters. The M2 prototype provides a branded initialization screen and a local commerce API for two fictional stores. It supports persistent carts, checkout review, confirmed sales, stock movements and customer credit.
 
 ## Run locally with Docker
 
@@ -57,6 +57,68 @@ To reset a disposable demo profile, set `DEMO_MODE=true` and explicitly select t
 
 The [engineering instructions](AGENTS.md) and [roadmap](docs/ROADMAP.md) govern milestone gates. For submission, the official Compose filename is `docker-compose.yml`; the foundational specifications use the earlier name `compose.yaml`.
 
+## Commerce API
+
+All paths below are relative to `/api/v1/stores/{storeId}`. Responses use the store's currency code and scale. For the seeded INR stores, 100 minor units equal ₹1. This API assumes a trusted local operator. Store scoping protects record relationships. Authentication for public deployment is outside this prototype.
+
+| Method and path | Request and result |
+| --- | --- |
+| `GET /products`, `GET /customers` | Active catalogue variants or customer accounts in this store. Use their IDs when selecting a variant or customer. |
+| `POST /products` | Provide `productName` for a new family or an existing `productId`, plus `label`, `sku`, `dimension`, `displayUnit`, `priceBasisQty` and `rateMinor`. Optional `openingQty` creates an audited opening movement. Returns new product/variant identifiers and the catalogue revision. |
+| `PATCH /variants/{variantId}` | Supply `expectedRevision` and changed catalogue fields, such as `label`, `rateMinor`, `attributes` or `active`. Returns the updated revision. Stock changes use the adjustment endpoint. |
+| `POST /customers` | Provide `name` and optional `phone` to create a store-scoped customer. Selection for credit uses the returned ID. |
+| `GET /carts`, `POST /carts` | List carts or create a new open draft with an empty body or `{}`. Creation returns HTTP 201 and the new cart. |
+| `GET /carts/{cartId}` | Cart version, status, stable line IDs, canonical quantities, live prices, totals and open clarifications. An out-of-range live price produces a null total so the operator can remove the affected line. |
+| `POST /carts/{cartId}/actions` | Apply one ordered group. Returns `commandId`, `cartVersion`, per-clause `outcomes`, `pendingClarifications`, the current `cart` and `feedback`. |
+| `POST /carts/{cartId}/quote` | Review `expectedVersion`, `settlementKind` and optional `customerId`. Returns priced lines, total, customer selection, currency, cart version and SHA-256 `quoteFingerprint`. |
+| `POST /carts/{cartId}/checkout` | Repeat the review inputs with the fingerprint, a new `requestKey` and `confirmed: true`. Cash and digital also require `fundsReceived: true`. Returns the committed invoice. |
+| `GET /invoices`, `GET /invoices/{invoiceId}` | Store-scoped transaction history, newest first, or invoice header, item snapshots, payments and credit entry. |
+| `GET /customers/{customerId}/ledger` | Customer, chronological credit and repayment entries, and current `outstandingMinor`. |
+| `POST /customers/{customerId}/repayments` | Supply `requestKey`, positive integer `amountMinor`, `method` (`CASH` or `DIGITAL`) and `confirmed: true`. Returns the confirmed account payment. |
+| `POST /variants/{variantId}/stock-adjustments` | Supply `requestKey`, signed canonical integer `deltaQty`, a nonempty `reason` and `confirmed: true`. Returns the movement with its balance immediately after the adjustment. |
+| `GET /summary?date=YYYY-MM-DD` | Store-local daily gross sales, credit sales, cash and digital receipts, repayments and invoice count. Outstanding credit is the current account balance across the store. Omit the date for the current store-local day. |
+
+For example, submit this JSON to `/carts/sweets-draft/actions` under the sweets store on a fresh database.
+
+```json
+{
+  "commandId": "order-1",
+  "expectedVersion": 0,
+  "source": "touch",
+  "actions": [
+    { "kind": "ADD_ITEM", "variantId": "sweets-S01", "quantity": { "value": "0.75", "unit": "kg" } },
+    { "kind": "ADD_ITEM", "variantId": "sweets-S02", "quantity": { "value": 500, "unit": "g" } },
+    { "kind": "ADD_ITEM", "variantId": "sweets-S03", "quantity": { "value": 6, "unit": "piece" } }
+  ]
+}
+```
+
+The resulting cart has version 1 and totals 104000 paise. Quantities accept decimal strings, whole numbers, or exact fractions such as `{"numerator":3,"denominator":4,"unit":"kg"}`. Count, mass, volume and length resolve to integer pieces, grams, millilitres and centimetres. The server rounds each catalogue-priced line half up and sums those minor-unit amounts.
+
+Use `lineId` for `SET_QUANTITY`, `INCREMENT_QUANTITY` and `REMOVE_ITEM`. A `PENDING_CLARIFICATION` action carries its `reason`, a structured `proposal` and store-scoped `candidateIds`. It can accompany a resolved addition. Use `RESOLVE_VARIANT` with the pending ID (`clarificationId`) and an explicit variant, or `DISCARD_PENDING` with that pending ID. Submit `UNDO` or `CANCEL_CART` as a single-action group. Each committed group advances the version once. The exact action schemas are in [cart-contracts.ts](src/application/cart-contracts.ts).
+
+For a cash review, post `{"expectedVersion":1,"settlementKind":"CASH"}` to the cart's `/quote` route. After the operator reviews the response and acknowledges receipt, submit those fields to `/checkout` with the returned fingerprint, key and both confirmation flags. Credit requires an active customer in the same store. Digital confirmation records the operator's acknowledgement. Bank settlement and QR generation are outside M2.
+
+Retry a lost response with the original key and body. A repeated cart command returns its original outcomes with the current snapshot. Repeated financial requests return the original invoice, payment or movement. Changed requests require fresh IDs. Errors use `{"error":{"code":"…","message":"…"}}` with 400 for malformed JSON or path IDs, 404 for missing resources, 409 for state or retry conflicts, 422 for invalid inputs, 503 for an unavailable database and a sanitized 500 for unexpected failures.
+
+M2 exposes the commerce workflow through the API. Speech parsing, microphone input and the billing UI are later milestones.
+
+### Reproduce the production sale checks
+
+Use a fresh Compose project name beginning with `verbl-m2-` and an unused alternate loopback port. In PowerShell, for example, the following verifies the sweet-shop cash sale, grocery credit sale and repayment against an isolated named volume, then checks their persistence after restart.
+
+The M2 production check recorded a ₹1,040 cash sale in the sweet shop and a ₹260 credit sale in the grocery store. A confirmed ₹60 digital repayment left ₹200 outstanding and grocery gross sales at ₹260. The invoices, stock balances and ledger survived a container restart. Identical retries returned the original records.
+
+```powershell
+$env:VERBL_PORT = "39463"
+docker compose -p verbl-m2-example up --build -d --wait
+node scripts/verify-commerce.mts exercise verbl-m2-example
+docker compose -p verbl-m2-example restart app
+docker compose -p verbl-m2-example up -d --wait
+node scripts/verify-commerce.mts verify verbl-m2-example
+docker compose -p verbl-m2-example stop
+```
+
 ## Round 2 submission requirements
 
 | Official requirement | Current implementation |
@@ -65,10 +127,21 @@ The [engineering instructions](AGENTS.md) and [roadmap](docs/ROADMAP.md) govern 
 | Docker setup file named `docker-compose.yml` | The repository uses this single Compose file. |
 | Application port published through Compose | The default mapping is `127.0.0.1:3000:3000`. The server listens on `0.0.0.0:3000` inside the container. |
 | Exposed port opens the actual application | The root URL displays the Verbl initialization screen. |
-| Main screen opens without secret API keys | M0 requires no secret credentials or external database. |
+| Main screen opens without secret API keys | M2 starts without secret credentials or an external database. |
 | Include `.env.example` when environment variables are used | It contains only the optional `VERBL_PORT=3000` default. |
 | Startup without an `.env` file | Compose uses built-in defaults for zero-file startup. |
-| Approximately 300 or more lines of original code written during the hackathon | Original application code requires a submission review. Exclude third-party skills, generated output, dependencies and documentation. |
+| Approximately 300 or more lines of original code written during the hackathon | M2 alone adds at least 1,740 original application source lines under the count below. |
+
+### Original application source count
+
+The M2 checkpoint adds 1,740 counted lines across 26 new TypeScript files under `src/` compared with M1 (`c3a41a8`). This is a lower bound that excludes edits to existing source, all M0 and M1 code, starter-template code, tests, verification scripts, tooling, dependencies, lockfiles, generated files and documentation. In each included file, count physical lines containing a letter or digit after excluding standalone comment lines. Blank and punctuation-only lines contribute zero.
+
+```powershell
+$m2Files = git diff --name-only --diff-filter=A c3a41a8 HEAD -- src
+($m2Files | ForEach-Object {
+  git show "HEAD:$_" | Where-Object { $_ -match '[\p{L}\p{N}]' -and $_ -notmatch '^\s*(//|/\*|\*)' }
+} | Measure-Object -Line).Lines
+```
 
 ## M1 dependency audit
 
