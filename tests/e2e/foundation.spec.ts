@@ -17,3 +17,24 @@ test("the branded shell loads and links to live readiness", async ({ page }) => 
   expect(health.status()).toBe(200);
   expect((await health.json()).services.application.status).toBe("ready");
 });
+
+test("reads the two catalogues and enforces store ownership of drafts", async ({ request }) => {
+  const root = "/api/v1/stores";
+  const stores = await request.get(root);
+  expect(stores.status()).toBe(200);
+  expect((await stores.json()).map((store: {id:string}) => store.id)).toEqual(["grocery","sweets"]);
+  for (const id of ["sweets","grocery"]) {
+    const products = await request.get(`${root}/${id}/products`);
+    expect(products.status()).toBe(200);
+    expect(await products.json()).toHaveLength(20);
+    const carts = await request.get(`${root}/${id}/carts`);
+    expect(await carts.json()).toHaveLength(1);
+    const draft = await request.get(`${root}/${id}/carts/${id}-draft`);
+    expect(await draft.json()).toMatchObject({status:"OPEN",version:0,items:[],pending:[]});
+  }
+  for (const path of ["grocery/carts/sweets-draft","missing/products"]) {
+    const missing = await request.get(`${root}/${path}`);
+    expect(missing.status()).toBe(404);
+    expect(await missing.json()).toMatchObject({error:{code:"NOT_FOUND"}});
+  }
+});

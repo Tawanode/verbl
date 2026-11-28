@@ -1,0 +1,2789 @@
+{
+  "version": "6",
+  "dialect": "sqlite",
+  "id": "86daf284-0ff5-4545-b697-c0d791f49817",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "tables": {
+    "cart_actions": {
+      "name": "cart_actions",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "cart_id": {
+          "name": "cart_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "action_group_id": {
+          "name": "action_group_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sequence": {
+          "name": "sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "action_type": {
+          "name": "action_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "before_json": {
+          "name": "before_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "after_json": {
+          "name": "after_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "undone_at": {
+          "name": "undone_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "cart_actions_store_id_id": {
+          "name": "cart_actions_store_id_id",
+          "columns": [
+            "store_id",
+            "id"
+          ],
+          "isUnique": true
+        },
+        "cart_actions_cart_id_sequence_idx": {
+          "name": "cart_actions_cart_id_sequence_idx",
+          "columns": [
+            "store_id",
+            "cart_id",
+            "sequence"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "cart_actions_store_id_stores_id_fk": {
+          "name": "cart_actions_store_id_stores_id_fk",
+          "tableFrom": "cart_actions",
+          "tableTo": "stores",
+          "columnsFrom": [
+            "store_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "cart_actions_store_id_cart_id_carts_store_id_id_fk": {
+          "name": "cart_actions_store_id_cart_id_carts_store_id_id_fk",
+          "tableFrom": "cart_actions",
+          "tableTo": "carts",
+          "columnsFrom": [
+            "store_id",
+            "cart_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "cart_actions_sequence_valid": {
+          "name": "cart_actions_sequence_valid",
+          "value": "sequence BETWEEN 0 AND 9007199254740991"
+        },
+        "cart_actions_before_json_valid": {
+          "name": "cart_actions_before_json_valid",
+          "value": "json_valid(before_json)"
+        },
+        "cart_actions_after_json_valid": {
+          "name": "cart_actions_after_json_valid",
+          "value": "json_valid(after_json)"
+        },
+        "cart_actions_undone_at_valid": {
+          "name": "cart_actions_undone_at_valid",
+          "value": "undone_at BETWEEN 0 AND 9007199254740991"
+        },
+        "cart_actions_created_at_valid": {
+          "name": "cart_actions_created_at_valid",
+          "value": "created_at BETWEEN 0 AND 9007199254740991"
+        }
+      }
+    },
+    "cart_items": {
+      "name": "cart_items",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "cart_id": {
+          "name": "cart_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "variant_id": {
+          "name": "variant_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "qty_base": {
+          "name": "qty_base",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "cart_items_store_id_id": {
+          "name": "cart_items_store_id_id",
+          "columns": [
+            "store_id",
+            "id"
+          ],
+          "isUnique": true
+        },
+        "cart_items_cart_id_variant_id_idx": {
+          "name": "cart_items_cart_id_variant_id_idx",
+          "columns": [
+            "store_id",
+            "cart_id",
+            "variant_id"
+          ],
+          "isUnique": true
+        },
+        "cart_items_variant_id_idx": {
+          "name": "cart_items_variant_id_idx",
+          "columns": [
+            "store_id",
+            "variant_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "cart_items_store_id_stores_id_fk": {
+          "name": "cart_items_store_id_stores_id_fk",
+          "tableFrom": "cart_items",
+          "tableTo": "stores",
+          "columnsFrom": [
+            "store_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "cart_items_store_id_cart_id_carts_store_id_id_fk": {
+          "name": "cart_items_store_id_cart_id_carts_store_id_id_fk",
+          "tableFrom": "cart_items",
+          "tableTo": "carts",
+          "columnsFrom": [
+            "store_id",
+            "cart_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "cart_items_store_id_variant_id_product_variants_store_id_id_fk": {
+          "name": "cart_items_store_id_variant_id_product_variants_store_id_id_fk",
+          "tableFrom": "cart_items",
+          "tableTo": "product_variants",
+          "columnsFrom": [
+            "store_id",
+            "variant_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "cart_items_qty_base_valid": {
+          "name": "cart_items_qty_base_valid",
+          "value": "qty_base BETWEEN 1 AND 1000000000"
+        },
+        "cart_items_created_at_valid": {
+          "name": "cart_items_created_at_valid",
+          "value": "created_at BETWEEN 0 AND 9007199254740991"
+        },
+        "cart_items_updated_at_valid": {
+          "name": "cart_items_updated_at_valid",
+          "value": "updated_at BETWEEN 0 AND 9007199254740991"
+        }
+      }
+    },
+    "carts": {
+      "name": "carts",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "customer_id": {
+          "name": "customer_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "closed_at": {
+          "name": "closed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "carts_store_id_id": {
+          "name": "carts_store_id_id",
+          "columns": [
+            "store_id",
+            "id"
+          ],
+          "isUnique": true
+        },
+        "carts_status_updated_at_idx": {
+          "name": "carts_status_updated_at_idx",
+          "columns": [
+            "store_id",
+            "status",
+            "updated_at"
+          ],
+          "isUnique": false
+        },
+        "carts_customer_id_idx": {
+          "name": "carts_customer_id_idx",
+          "columns": [
+            "store_id",
+            "customer_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "carts_store_id_stores_id_fk": {
+          "name": "carts_store_id_stores_id_fk",
+          "tableFrom": "carts",
+          "tableTo": "stores",
+          "columnsFrom": [
+            "store_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "carts_store_id_customer_id_customers_store_id_id_fk": {
+          "name": "carts_store_id_customer_id_customers_store_id_id_fk",
+          "tableFrom": "carts",
+          "tableTo": "customers",
+          "columnsFrom": [
+            "store_id",
+            "customer_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "carts_status_valid": {
+          "name": "carts_status_valid",
+          "value": "status IN ('OPEN', 'SUSPENDED', 'CHECKED_OUT', 'CANCELLED')"
+        },
+        "carts_version_valid": {
+          "name": "carts_version_valid",
+          "value": "version BETWEEN 0 AND 9007199254740991"
+        },
+        "carts_created_at_valid": {
+          "name": "carts_created_at_valid",
+          "value": "created_at BETWEEN 0 AND 9007199254740991"
+        },
+        "carts_updated_at_valid": {
+          "name": "carts_updated_at_valid",
+          "value": "updated_at BETWEEN 0 AND 9007199254740991"
+        },
+        "carts_closed_at_valid": {
+          "name": "carts_closed_at_valid",
+          "value": "closed_at BETWEEN 0 AND 9007199254740991"
+        }
+      }
+    },
+    "command_receipts": {
+      "name": "command_receipts",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "cart_id": {
+          "name": "cart_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "command_id": {
+          "name": "command_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "request_hash": {
+          "name": "request_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "outcome_json": {
+          "name": "outcome_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "resulting_version": {
+          "name": "resulting_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "command_receipts_store_id_id": {
+          "name": "command_receipts_store_id_id",
+          "columns": [
+            "store_id",
+            "id"
+          ],
+          "isUnique": true
+        },
+        "command_receipts_cart_id_command_id_idx": {
+          "name": "command_receipts_cart_id_command_id_idx",
+          "columns": [
+            "store_id",
+            "cart_id",
+            "command_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "command_receipts_store_id_stores_id_fk": {
+          "name": "command_receipts_store_id_stores_id_fk",
+          "tableFrom": "command_receipts",
+          "tableTo": "stores",
+          "columnsFrom": [
+            "store_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "command_receipts_store_id_cart_id_carts_store_id_id_fk": {
+          "name": "command_receipts_store_id_cart_id_carts_store_id_id_fk",
+          "tableFrom": "command_receipts",
+          "tableTo": "carts",
+          "columnsFrom": [
+            "store_id",
+            "cart_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "command_receipts_source_valid": {
+          "name": "command_receipts_source_valid",
+          "value": "source IN ('VOICE', 'TEXT', 'TOUCH')"
+        },
+        "command_receipts_outcome_json_valid": {
+          "name": "command_receipts_outcome_json_valid",
+          "value": "json_valid(outcome_json)"
+        },
+        "command_receipts_resulting_version_valid": {
+          "name": "command_receipts_resulting_version_valid",
+          "value": "resulting_version BETWEEN 0 AND 9007199254740991"
+        },
+        "command_receipts_created_at_valid": {
+          "name": "command_receipts_created_at_valid",
+          "value": "created_at BETWEEN 0 AND 9007199254740991"
+        }
+      }
+    },
+    "customers": {
+      "name": "customers",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "phone": {
+          "name": "phone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "active": {
+          "name": "active",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "customers_store_id_id": {
+          "name": "customers_store_id_id",
+          "columns": [
+            "store_id",
+            "id"
+          ],
+          "isUnique": true
+        },
+        "customers_name_idx": {
+          "name": "customers_name_idx",
+          "columns": [
+            "store_id",
+            "name"
+          ],
+          "isUnique": false
+        },
+        "customers_phone_idx": {
+          "name": "customers_phone_idx",
+          "columns": [
+            "store_id",
+            "phone"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "customers_store_id_stores_id_fk": {
+          "name": "customers_store_id_stores_id_fk",
+          "tableFrom": "customers",
+          "tableTo": "stores",
+          "columnsFrom": [
+            "store_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "customers_active_valid": {
+          "name": "customers_active_valid",
+          "value": "active BETWEEN 0 AND 1"
+        },
+        "customers_created_at_valid": {
+          "name": "customers_created_at_valid",
+          "value": "created_at BETWEEN 0 AND 9007199254740991"
+        },
+        "customers_updated_at_valid": {
+          "name": "customers_updated_at_valid",
+          "value": "updated_at BETWEEN 0 AND 9007199254740991"
+        }
+      }
+    },
+    "inventory_movements": {
+      "name": "inventory_movements",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "variant_id": {
+          "name": "variant_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "invoice_item_id": {
+          "name": "invoice_item_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "delta_qty": {
+          "name": "delta_qty",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "balance_after": {
+          "name": "balance_after",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "inventory_movements_store_id_id": {
+          "name": "inventory_movements_store_id_id",
+          "columns": [
+            "store_id",
+            "id"
+          ],
+          "isUnique": true
+        },
+        "inventory_movements_variant_id_created_at_idx": {
+          "name": "inventory_movements_variant_id_created_at_idx",
+          "columns": [
+            "store_id",
+            "variant_id",
+            "created_at"
+          ],
+          "isUnique": false
+        },
+        "inventory_movements_invoice_item_id_idx": {
+          "name": "inventory_movements_invoice_item_id_idx",
+          "columns": [
+            "store_id",
+            "invoice_item_id"
+          ],
+          "isUnique": true,
+          "where": "\"inventory_movements\".\"invoice_item_id\" IS NOT NULL"
+        }
+      },
+      "foreignKeys": {
+        "inventory_movements_store_id_stores_id_fk": {
+          "name": "inventory_movements_store_id_stores_id_fk",
+          "tableFrom": "inventory_movements",
+          "tableTo": "stores",
+          "columnsFrom": [
+            "store_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "inventory_movements_store_id_variant_id_product_variants_store_id_id_fk": {
+          "name": "inventory_movements_store_id_variant_id_product_variants_store_id_id_fk",
+          "tableFrom": "inventory_movements",
+          "tableTo": "product_variants",
+          "columnsFrom": [
+            "store_id",
+            "variant_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "inventory_movements_store_id_invoice_item_id_invoice_items_store_id_id_fk": {
+          "name": "inventory_movements_store_id_invoice_item_id_invoice_items_store_id_id_fk",
+          "tableFrom": "inventory_movements",
+          "tableTo": "invoice_items",
+          "columnsFrom": [
+            "store_id",
+            "invoice_item_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "inventory_movements_kind_valid": {
+          "name": "inventory_movements_kind_valid",
+          "value": "kind IN ('OPENING', 'SALE', 'ADJUSTMENT')"
+        },
+        "inventory_movements_delta_qty_valid": {
+          "name": "inventory_movements_delta_qty_valid",
+          "value": "delta_qty BETWEEN -1000000000 AND 1000000000 AND delta_qty != 0"
+        },
+        "inventory_movements_balance_after_valid": {
+          "name": "inventory_movements_balance_after_valid",
+          "value": "balance_after BETWEEN 0 AND 1000000000"
+        },
+        "inventory_movements_created_at_valid": {
+          "name": "inventory_movements_created_at_valid",
+          "value": "created_at BETWEEN 0 AND 9007199254740991"
+        },
+        "inventory_movements_relationship": {
+          "name": "inventory_movements_relationship",
+          "value": "(kind='SALE' AND delta_qty<0 AND invoice_item_id IS NOT NULL) OR (invoice_item_id IS NULL AND ((kind='OPENING' AND delta_qty>0) OR (kind='ADJUSTMENT' AND length(trim(coalesce(reason,'')))>0)))"
+        }
+      }
+    },
+    "invoice_items": {
+      "name": "invoice_items",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "invoice_id": {
+          "name": "invoice_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "variant_id": {
+          "name": "variant_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "line_no": {
+          "name": "line_no",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "product_name_snapshot": {
+          "name": "product_name_snapshot",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "variant_label_snapshot": {
+          "name": "variant_label_snapshot",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sku_snapshot": {
+          "name": "sku_snapshot",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "dimension_snapshot": {
+          "name": "dimension_snapshot",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "display_unit_snapshot": {
+          "name": "display_unit_snapshot",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "qty_base": {
+          "name": "qty_base",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "price_basis_qty": {
+          "name": "price_basis_qty",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "rate_minor": {
+          "name": "rate_minor",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "line_total_minor": {
+          "name": "line_total_minor",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "invoice_items_store_id_id": {
+          "name": "invoice_items_store_id_id",
+          "columns": [
+            "store_id",
+            "id"
+          ],
+          "isUnique": true
+        },
+        "invoice_items_invoice_id_line_no_idx": {
+          "name": "invoice_items_invoice_id_line_no_idx",
+          "columns": [
+            "store_id",
+            "invoice_id",
+            "line_no"
+          ],
+          "isUnique": true
+        },
+        "invoice_items_variant_id_idx": {
+          "name": "invoice_items_variant_id_idx",
+          "columns": [
+            "store_id",
+            "variant_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "invoice_items_store_id_stores_id_fk": {
+          "name": "invoice_items_store_id_stores_id_fk",
+          "tableFrom": "invoice_items",
+          "tableTo": "stores",
+          "columnsFrom": [
+            "store_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "invoice_items_store_id_invoice_id_invoices_store_id_id_fk": {
+          "name": "invoice_items_store_id_invoice_id_invoices_store_id_id_fk",
+          "tableFrom": "invoice_items",
+          "tableTo": "invoices",
+          "columnsFrom": [
+            "store_id",
+            "invoice_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "invoice_items_store_id_variant_id_product_variants_store_id_id_fk": {
+          "name": "invoice_items_store_id_variant_id_product_variants_store_id_id_fk",
+          "tableFrom": "invoice_items",
+          "tableTo": "product_variants",
+          "columnsFrom": [
+            "store_id",
+            "variant_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "invoice_items_line_no_valid": {
+          "name": "invoice_items_line_no_valid",
+          "value": "line_no BETWEEN 1 AND 9007199254740991"
+        },
+        "invoice_items_dimension_snapshot_valid": {
+          "name": "invoice_items_dimension_snapshot_valid",
+          "value": "dimension_snapshot IN ('COUNT', 'MASS', 'VOLUME', 'LENGTH')"
+        },
+        "invoice_items_qty_base_valid": {
+          "name": "invoice_items_qty_base_valid",
+          "value": "qty_base BETWEEN 1 AND 1000000000"
+        },
+        "invoice_items_price_basis_qty_valid": {
+          "name": "invoice_items_price_basis_qty_valid",
+          "value": "price_basis_qty BETWEEN 1 AND 1000000000"
+        },
+        "invoice_items_rate_minor_valid": {
+          "name": "invoice_items_rate_minor_valid",
+          "value": "rate_minor BETWEEN 0 AND 1000000000000"
+        },
+        "invoice_items_line_total_minor_valid": {
+          "name": "invoice_items_line_total_minor_valid",
+          "value": "line_total_minor BETWEEN 0 AND 1000000000000"
+        },
+        "invoice_items_units": {
+          "name": "invoice_items_units",
+          "value": "(dimension_snapshot='COUNT' AND display_unit_snapshot IN ('piece','packet','box') AND price_basis_qty=1) OR (dimension_snapshot='MASS' AND display_unit_snapshot IN ('g','kg')) OR (dimension_snapshot='VOLUME' AND display_unit_snapshot IN ('mL','L')) OR (dimension_snapshot='LENGTH' AND display_unit_snapshot IN ('cm','m'))"
+        }
+      }
+    },
+    "invoice_sequences": {
+      "name": "invoice_sequences",
+      "columns": {
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "next_number": {
+          "name": "next_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "invoice_sequences_store_id_stores_id_fk": {
+          "name": "invoice_sequences_store_id_stores_id_fk",
+          "tableFrom": "invoice_sequences",
+          "tableTo": "stores",
+          "columnsFrom": [
+            "store_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "invoice_sequences_next_number_valid": {
+          "name": "invoice_sequences_next_number_valid",
+          "value": "next_number BETWEEN 1 AND 9007199254740991"
+        }
+      }
+    },
+    "invoices": {
+      "name": "invoices",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "cart_id": {
+          "name": "cart_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "customer_id": {
+          "name": "customer_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "invoice_number": {
+          "name": "invoice_number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "currency_code": {
+          "name": "currency_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "currency_scale": {
+          "name": "currency_scale",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "store_name_snapshot": {
+          "name": "store_name_snapshot",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "customer_name_snapshot": {
+          "name": "customer_name_snapshot",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "total_minor": {
+          "name": "total_minor",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "settlement_kind": {
+          "name": "settlement_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "issued_at": {
+          "name": "issued_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "invoices_store_id_id": {
+          "name": "invoices_store_id_id",
+          "columns": [
+            "store_id",
+            "id"
+          ],
+          "isUnique": true
+        },
+        "invoices_issued_at_id_idx": {
+          "name": "invoices_issued_at_id_idx",
+          "columns": [
+            "store_id",
+            "issued_at",
+            "id"
+          ],
+          "isUnique": false
+        },
+        "invoices_customer_id_issued_at_idx": {
+          "name": "invoices_customer_id_issued_at_idx",
+          "columns": [
+            "store_id",
+            "customer_id",
+            "issued_at"
+          ],
+          "isUnique": false
+        },
+        "invoices_cart_id_idx": {
+          "name": "invoices_cart_id_idx",
+          "columns": [
+            "store_id",
+            "cart_id"
+          ],
+          "isUnique": true
+        },
+        "invoices_invoice_number_idx": {
+          "name": "invoices_invoice_number_idx",
+          "columns": [
+            "store_id",
+            "invoice_number"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "invoices_store_id_stores_id_fk": {
+          "name": "invoices_store_id_stores_id_fk",
+          "tableFrom": "invoices",
+          "tableTo": "stores",
+          "columnsFrom": [
+            "store_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "invoices_store_id_cart_id_carts_store_id_id_fk": {
+          "name": "invoices_store_id_cart_id_carts_store_id_id_fk",
+          "tableFrom": "invoices",
+          "tableTo": "carts",
+          "columnsFrom": [
+            "store_id",
+            "cart_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "invoices_store_id_customer_id_customers_store_id_id_fk": {
+          "name": "invoices_store_id_customer_id_customers_store_id_id_fk",
+          "tableFrom": "invoices",
+          "tableTo": "customers",
+          "columnsFrom": [
+            "store_id",
+            "customer_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "invoices_currency_code_valid": {
+          "name": "invoices_currency_code_valid",
+          "value": "currency_code GLOB '[A-Z][A-Z][A-Z]'"
+        },
+        "invoices_currency_scale_valid": {
+          "name": "invoices_currency_scale_valid",
+          "value": "currency_scale BETWEEN 0 AND 3"
+        },
+        "invoices_total_minor_valid": {
+          "name": "invoices_total_minor_valid",
+          "value": "total_minor BETWEEN 0 AND 1000000000000"
+        },
+        "invoices_settlement_kind_valid": {
+          "name": "invoices_settlement_kind_valid",
+          "value": "settlement_kind IN ('CASH', 'DIGITAL', 'CREDIT')"
+        },
+        "invoices_issued_at_valid": {
+          "name": "invoices_issued_at_valid",
+          "value": "issued_at BETWEEN 0 AND 9007199254740991"
+        },
+        "invoices_relationship": {
+          "name": "invoices_relationship",
+          "value": "settlement_kind!='CREDIT' OR (customer_id IS NOT NULL AND total_minor>0)"
+        }
+      }
+    },
+    "ledger_entries": {
+      "name": "ledger_entries",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "customer_id": {
+          "name": "customer_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "invoice_id": {
+          "name": "invoice_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "payment_id": {
+          "name": "payment_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "amount_minor": {
+          "name": "amount_minor",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "ledger_entries_store_id_id": {
+          "name": "ledger_entries_store_id_id",
+          "columns": [
+            "store_id",
+            "id"
+          ],
+          "isUnique": true
+        },
+        "ledger_entries_customer_id_created_at_idx": {
+          "name": "ledger_entries_customer_id_created_at_idx",
+          "columns": [
+            "store_id",
+            "customer_id",
+            "created_at"
+          ],
+          "isUnique": false
+        },
+        "ledger_entries_invoice_id_idx": {
+          "name": "ledger_entries_invoice_id_idx",
+          "columns": [
+            "store_id",
+            "invoice_id"
+          ],
+          "isUnique": true,
+          "where": "\"ledger_entries\".\"invoice_id\" IS NOT NULL"
+        },
+        "ledger_entries_payment_id_idx": {
+          "name": "ledger_entries_payment_id_idx",
+          "columns": [
+            "store_id",
+            "payment_id"
+          ],
+          "isUnique": true,
+          "where": "\"ledger_entries\".\"payment_id\" IS NOT NULL"
+        }
+      },
+      "foreignKeys": {
+        "ledger_entries_store_id_stores_id_fk": {
+          "name": "ledger_entries_store_id_stores_id_fk",
+          "tableFrom": "ledger_entries",
+          "tableTo": "stores",
+          "columnsFrom": [
+            "store_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "ledger_entries_store_id_customer_id_customers_store_id_id_fk": {
+          "name": "ledger_entries_store_id_customer_id_customers_store_id_id_fk",
+          "tableFrom": "ledger_entries",
+          "tableTo": "customers",
+          "columnsFrom": [
+            "store_id",
+            "customer_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "ledger_entries_store_id_invoice_id_invoices_store_id_id_fk": {
+          "name": "ledger_entries_store_id_invoice_id_invoices_store_id_id_fk",
+          "tableFrom": "ledger_entries",
+          "tableTo": "invoices",
+          "columnsFrom": [
+            "store_id",
+            "invoice_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "ledger_entries_store_id_payment_id_payments_store_id_id_fk": {
+          "name": "ledger_entries_store_id_payment_id_payments_store_id_id_fk",
+          "tableFrom": "ledger_entries",
+          "tableTo": "payments",
+          "columnsFrom": [
+            "store_id",
+            "payment_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "ledger_entries_kind_valid": {
+          "name": "ledger_entries_kind_valid",
+          "value": "kind IN ('CREDIT_SALE', 'REPAYMENT')"
+        },
+        "ledger_entries_amount_minor_valid": {
+          "name": "ledger_entries_amount_minor_valid",
+          "value": "amount_minor BETWEEN 1 AND 1000000000000"
+        },
+        "ledger_entries_created_at_valid": {
+          "name": "ledger_entries_created_at_valid",
+          "value": "created_at BETWEEN 0 AND 9007199254740991"
+        },
+        "ledger_entries_relationship": {
+          "name": "ledger_entries_relationship",
+          "value": "(kind='CREDIT_SALE' AND invoice_id IS NOT NULL AND payment_id IS NULL) OR (kind='REPAYMENT' AND payment_id IS NOT NULL AND invoice_id IS NULL)"
+        }
+      }
+    },
+    "operation_receipts": {
+      "name": "operation_receipts",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "operation": {
+          "name": "operation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "request_key": {
+          "name": "request_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "request_hash": {
+          "name": "request_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "result_id": {
+          "name": "result_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "operation_receipts_store_id_id": {
+          "name": "operation_receipts_store_id_id",
+          "columns": [
+            "store_id",
+            "id"
+          ],
+          "isUnique": true
+        },
+        "operation_receipts_operation_request_key_idx": {
+          "name": "operation_receipts_operation_request_key_idx",
+          "columns": [
+            "store_id",
+            "operation",
+            "request_key"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "operation_receipts_store_id_stores_id_fk": {
+          "name": "operation_receipts_store_id_stores_id_fk",
+          "tableFrom": "operation_receipts",
+          "tableTo": "stores",
+          "columnsFrom": [
+            "store_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "operation_receipts_operation_valid": {
+          "name": "operation_receipts_operation_valid",
+          "value": "operation IN ('CHECKOUT', 'REPAYMENT', 'STOCK_ADJUSTMENT')"
+        },
+        "operation_receipts_created_at_valid": {
+          "name": "operation_receipts_created_at_valid",
+          "value": "created_at BETWEEN 0 AND 9007199254740991"
+        }
+      }
+    },
+    "payments": {
+      "name": "payments",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "invoice_id": {
+          "name": "invoice_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "customer_id": {
+          "name": "customer_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "purpose": {
+          "name": "purpose",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "method": {
+          "name": "method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "amount_minor": {
+          "name": "amount_minor",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "external_reference": {
+          "name": "external_reference",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "confirmed_at": {
+          "name": "confirmed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "payments_store_id_id": {
+          "name": "payments_store_id_id",
+          "columns": [
+            "store_id",
+            "id"
+          ],
+          "isUnique": true
+        },
+        "payments_purpose_status_confirmed_at_idx": {
+          "name": "payments_purpose_status_confirmed_at_idx",
+          "columns": [
+            "store_id",
+            "purpose",
+            "status",
+            "confirmed_at"
+          ],
+          "isUnique": false
+        },
+        "payments_invoice_id_idx": {
+          "name": "payments_invoice_id_idx",
+          "columns": [
+            "store_id",
+            "invoice_id"
+          ],
+          "isUnique": false
+        },
+        "payments_customer_id_confirmed_at_idx": {
+          "name": "payments_customer_id_confirmed_at_idx",
+          "columns": [
+            "store_id",
+            "customer_id",
+            "confirmed_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "payments_store_id_stores_id_fk": {
+          "name": "payments_store_id_stores_id_fk",
+          "tableFrom": "payments",
+          "tableTo": "stores",
+          "columnsFrom": [
+            "store_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "payments_store_id_invoice_id_invoices_store_id_id_fk": {
+          "name": "payments_store_id_invoice_id_invoices_store_id_id_fk",
+          "tableFrom": "payments",
+          "tableTo": "invoices",
+          "columnsFrom": [
+            "store_id",
+            "invoice_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "payments_store_id_customer_id_customers_store_id_id_fk": {
+          "name": "payments_store_id_customer_id_customers_store_id_id_fk",
+          "tableFrom": "payments",
+          "tableTo": "customers",
+          "columnsFrom": [
+            "store_id",
+            "customer_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "payments_purpose_valid": {
+          "name": "payments_purpose_valid",
+          "value": "purpose IN ('SALE', 'REPAYMENT')"
+        },
+        "payments_method_valid": {
+          "name": "payments_method_valid",
+          "value": "method IN ('CASH', 'DIGITAL')"
+        },
+        "payments_amount_minor_valid": {
+          "name": "payments_amount_minor_valid",
+          "value": "amount_minor BETWEEN 1 AND 1000000000000"
+        },
+        "payments_status_valid": {
+          "name": "payments_status_valid",
+          "value": "status IN ('CONFIRMED')"
+        },
+        "payments_confirmed_at_valid": {
+          "name": "payments_confirmed_at_valid",
+          "value": "confirmed_at BETWEEN 0 AND 9007199254740991"
+        },
+        "payments_created_at_valid": {
+          "name": "payments_created_at_valid",
+          "value": "created_at BETWEEN 0 AND 9007199254740991"
+        },
+        "payments_relationship": {
+          "name": "payments_relationship",
+          "value": "(purpose='SALE' AND invoice_id IS NOT NULL) OR (purpose='REPAYMENT' AND customer_id IS NOT NULL AND invoice_id IS NULL)"
+        }
+      }
+    },
+    "pending_clarifications": {
+      "name": "pending_clarifications",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "cart_id": {
+          "name": "cart_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "originating_command_id": {
+          "name": "originating_command_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "clause_index": {
+          "name": "clause_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "proposal_json": {
+          "name": "proposal_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "candidate_ids_json": {
+          "name": "candidate_ids_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "resolved_at": {
+          "name": "resolved_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "pending_clarifications_store_id_id": {
+          "name": "pending_clarifications_store_id_id",
+          "columns": [
+            "store_id",
+            "id"
+          ],
+          "isUnique": true
+        },
+        "pending_clarifications_cart_id_status_idx": {
+          "name": "pending_clarifications_cart_id_status_idx",
+          "columns": [
+            "store_id",
+            "cart_id",
+            "status"
+          ],
+          "isUnique": false
+        },
+        "pending_clarifications_cart_id_originating_command_id_clause_index_idx": {
+          "name": "pending_clarifications_cart_id_originating_command_id_clause_index_idx",
+          "columns": [
+            "store_id",
+            "cart_id",
+            "originating_command_id",
+            "clause_index"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "pending_clarifications_store_id_stores_id_fk": {
+          "name": "pending_clarifications_store_id_stores_id_fk",
+          "tableFrom": "pending_clarifications",
+          "tableTo": "stores",
+          "columnsFrom": [
+            "store_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "pending_clarifications_store_id_cart_id_carts_store_id_id_fk": {
+          "name": "pending_clarifications_store_id_cart_id_carts_store_id_id_fk",
+          "tableFrom": "pending_clarifications",
+          "tableTo": "carts",
+          "columnsFrom": [
+            "store_id",
+            "cart_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "pending_clarifications_store_id_cart_id_originating_command_id_command_receipts_store_id_cart_id_command_id_fk": {
+          "name": "pending_clarifications_store_id_cart_id_originating_command_id_command_receipts_store_id_cart_id_command_id_fk",
+          "tableFrom": "pending_clarifications",
+          "tableTo": "command_receipts",
+          "columnsFrom": [
+            "store_id",
+            "cart_id",
+            "originating_command_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "cart_id",
+            "command_id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "pending_clarifications_clause_index_valid": {
+          "name": "pending_clarifications_clause_index_valid",
+          "value": "clause_index BETWEEN 0 AND 9007199254740991"
+        },
+        "pending_clarifications_kind_valid": {
+          "name": "pending_clarifications_kind_valid",
+          "value": "kind IN ('AMBIGUOUS_SKU', 'UNKNOWN_PRODUCT', 'AMBIGUOUS_TARGET', 'INVALID_UNIT', 'OTHER')"
+        },
+        "pending_clarifications_proposal_json_valid": {
+          "name": "pending_clarifications_proposal_json_valid",
+          "value": "json_valid(proposal_json)"
+        },
+        "pending_clarifications_candidate_ids_json_valid": {
+          "name": "pending_clarifications_candidate_ids_json_valid",
+          "value": "json_valid(candidate_ids_json) AND json_type(candidate_ids_json)='array'"
+        },
+        "pending_clarifications_status_valid": {
+          "name": "pending_clarifications_status_valid",
+          "value": "status IN ('OPEN', 'RESOLVED', 'DISCARDED')"
+        },
+        "pending_clarifications_created_at_valid": {
+          "name": "pending_clarifications_created_at_valid",
+          "value": "created_at BETWEEN 0 AND 9007199254740991"
+        },
+        "pending_clarifications_resolved_at_valid": {
+          "name": "pending_clarifications_resolved_at_valid",
+          "value": "resolved_at BETWEEN 0 AND 9007199254740991"
+        }
+      }
+    },
+    "product_aliases": {
+      "name": "product_aliases",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "variant_id": {
+          "name": "variant_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "alias": {
+          "name": "alias",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "normalized_alias": {
+          "name": "normalized_alias",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "locale": {
+          "name": "locale",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "product_aliases_store_id_id": {
+          "name": "product_aliases_store_id_id",
+          "columns": [
+            "store_id",
+            "id"
+          ],
+          "isUnique": true
+        },
+        "product_aliases_normalized_alias_locale_idx": {
+          "name": "product_aliases_normalized_alias_locale_idx",
+          "columns": [
+            "store_id",
+            "normalized_alias",
+            "locale"
+          ],
+          "isUnique": false
+        },
+        "product_aliases_variant_id_normalized_alias_locale_idx": {
+          "name": "product_aliases_variant_id_normalized_alias_locale_idx",
+          "columns": [
+            "store_id",
+            "variant_id",
+            "normalized_alias",
+            "locale"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "product_aliases_store_id_stores_id_fk": {
+          "name": "product_aliases_store_id_stores_id_fk",
+          "tableFrom": "product_aliases",
+          "tableTo": "stores",
+          "columnsFrom": [
+            "store_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "product_aliases_store_id_variant_id_product_variants_store_id_id_fk": {
+          "name": "product_aliases_store_id_variant_id_product_variants_store_id_id_fk",
+          "tableFrom": "product_aliases",
+          "tableTo": "product_variants",
+          "columnsFrom": [
+            "store_id",
+            "variant_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "product_aliases_source_valid": {
+          "name": "product_aliases_source_valid",
+          "value": "source IN ('SEED', 'MERCHANT_CONFIRMED')"
+        },
+        "product_aliases_created_at_valid": {
+          "name": "product_aliases_created_at_valid",
+          "value": "created_at BETWEEN 0 AND 9007199254740991"
+        }
+      }
+    },
+    "product_variants": {
+      "name": "product_variants",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "product_id": {
+          "name": "product_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sku": {
+          "name": "sku",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "barcode": {
+          "name": "barcode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "attributes_json": {
+          "name": "attributes_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "dimension": {
+          "name": "dimension",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "display_unit": {
+          "name": "display_unit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "price_basis_qty": {
+          "name": "price_basis_qty",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "rate_minor": {
+          "name": "rate_minor",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "stock_qty": {
+          "name": "stock_qty",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "low_stock_qty": {
+          "name": "low_stock_qty",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "active": {
+          "name": "active",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "product_variants_store_id_id": {
+          "name": "product_variants_store_id_id",
+          "columns": [
+            "store_id",
+            "id"
+          ],
+          "isUnique": true
+        },
+        "product_variants_product_id_active_idx": {
+          "name": "product_variants_product_id_active_idx",
+          "columns": [
+            "store_id",
+            "product_id",
+            "active"
+          ],
+          "isUnique": false
+        },
+        "product_variants_active_sku_idx": {
+          "name": "product_variants_active_sku_idx",
+          "columns": [
+            "store_id",
+            "active",
+            "sku"
+          ],
+          "isUnique": false
+        },
+        "product_variants_sku_idx": {
+          "name": "product_variants_sku_idx",
+          "columns": [
+            "store_id",
+            "sku"
+          ],
+          "isUnique": true
+        },
+        "product_variants_barcode_idx": {
+          "name": "product_variants_barcode_idx",
+          "columns": [
+            "store_id",
+            "barcode"
+          ],
+          "isUnique": true,
+          "where": "\"product_variants\".\"barcode\" IS NOT NULL"
+        }
+      },
+      "foreignKeys": {
+        "product_variants_store_id_stores_id_fk": {
+          "name": "product_variants_store_id_stores_id_fk",
+          "tableFrom": "product_variants",
+          "tableTo": "stores",
+          "columnsFrom": [
+            "store_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "product_variants_store_id_product_id_products_store_id_id_fk": {
+          "name": "product_variants_store_id_product_id_products_store_id_id_fk",
+          "tableFrom": "product_variants",
+          "tableTo": "products",
+          "columnsFrom": [
+            "store_id",
+            "product_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "product_variants_attributes_json_valid": {
+          "name": "product_variants_attributes_json_valid",
+          "value": "json_valid(attributes_json) AND json_type(attributes_json)='object'"
+        },
+        "product_variants_dimension_valid": {
+          "name": "product_variants_dimension_valid",
+          "value": "dimension IN ('COUNT', 'MASS', 'VOLUME', 'LENGTH')"
+        },
+        "product_variants_price_basis_qty_valid": {
+          "name": "product_variants_price_basis_qty_valid",
+          "value": "price_basis_qty BETWEEN 1 AND 1000000000"
+        },
+        "product_variants_rate_minor_valid": {
+          "name": "product_variants_rate_minor_valid",
+          "value": "rate_minor BETWEEN 0 AND 1000000000000"
+        },
+        "product_variants_stock_qty_valid": {
+          "name": "product_variants_stock_qty_valid",
+          "value": "stock_qty BETWEEN 0 AND 1000000000"
+        },
+        "product_variants_low_stock_qty_valid": {
+          "name": "product_variants_low_stock_qty_valid",
+          "value": "low_stock_qty BETWEEN 0 AND 1000000000"
+        },
+        "product_variants_revision_valid": {
+          "name": "product_variants_revision_valid",
+          "value": "revision BETWEEN 1 AND 9007199254740991"
+        },
+        "product_variants_active_valid": {
+          "name": "product_variants_active_valid",
+          "value": "active BETWEEN 0 AND 1"
+        },
+        "product_variants_created_at_valid": {
+          "name": "product_variants_created_at_valid",
+          "value": "created_at BETWEEN 0 AND 9007199254740991"
+        },
+        "product_variants_updated_at_valid": {
+          "name": "product_variants_updated_at_valid",
+          "value": "updated_at BETWEEN 0 AND 9007199254740991"
+        },
+        "product_variants_units": {
+          "name": "product_variants_units",
+          "value": "(dimension='COUNT' AND display_unit IN ('piece','packet','box') AND price_basis_qty=1) OR (dimension='MASS' AND display_unit IN ('g','kg')) OR (dimension='VOLUME' AND display_unit IN ('mL','L')) OR (dimension='LENGTH' AND display_unit IN ('cm','m'))"
+        }
+      }
+    },
+    "products": {
+      "name": "products",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "normalized_name": {
+          "name": "normalized_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "category": {
+          "name": "category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "brand": {
+          "name": "brand",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "active": {
+          "name": "active",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "products_store_id_id": {
+          "name": "products_store_id_id",
+          "columns": [
+            "store_id",
+            "id"
+          ],
+          "isUnique": true
+        },
+        "products_active_normalized_name_idx": {
+          "name": "products_active_normalized_name_idx",
+          "columns": [
+            "store_id",
+            "active",
+            "normalized_name"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "products_store_id_stores_id_fk": {
+          "name": "products_store_id_stores_id_fk",
+          "tableFrom": "products",
+          "tableTo": "stores",
+          "columnsFrom": [
+            "store_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "products_active_valid": {
+          "name": "products_active_valid",
+          "value": "active BETWEEN 0 AND 1"
+        },
+        "products_created_at_valid": {
+          "name": "products_created_at_valid",
+          "value": "created_at BETWEEN 0 AND 9007199254740991"
+        },
+        "products_updated_at_valid": {
+          "name": "products_updated_at_valid",
+          "value": "updated_at BETWEEN 0 AND 9007199254740991"
+        }
+      }
+    },
+    "seed_profiles": {
+      "name": "seed_profiles",
+      "columns": {
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "seed_version": {
+          "name": "seed_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "initialized_at": {
+          "name": "initialized_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "seed_profiles_store_id_stores_id_fk": {
+          "name": "seed_profiles_store_id_stores_id_fk",
+          "tableFrom": "seed_profiles",
+          "tableTo": "stores",
+          "columnsFrom": [
+            "store_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "seed_profiles_seed_version_valid": {
+          "name": "seed_profiles_seed_version_valid",
+          "value": "seed_version BETWEEN 1 AND 9007199254740991"
+        },
+        "seed_profiles_initialized_at_valid": {
+          "name": "seed_profiles_initialized_at_valid",
+          "value": "initialized_at BETWEEN 0 AND 9007199254740991"
+        }
+      }
+    },
+    "stores": {
+      "name": "stores",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "industry": {
+          "name": "industry",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "currency_code": {
+          "name": "currency_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "currency_scale": {
+          "name": "currency_scale",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "locale": {
+          "name": "locale",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "timezone": {
+          "name": "timezone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "is_demo": {
+          "name": "is_demo",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "stores_currency_code_valid": {
+          "name": "stores_currency_code_valid",
+          "value": "currency_code GLOB '[A-Z][A-Z][A-Z]'"
+        },
+        "stores_currency_scale_valid": {
+          "name": "stores_currency_scale_valid",
+          "value": "currency_scale BETWEEN 0 AND 3"
+        },
+        "stores_is_demo_valid": {
+          "name": "stores_is_demo_valid",
+          "value": "is_demo BETWEEN 0 AND 1"
+        },
+        "stores_created_at_valid": {
+          "name": "stores_created_at_valid",
+          "value": "created_at BETWEEN 0 AND 9007199254740991"
+        }
+      }
+    },
+    "voice_events": {
+      "name": "voice_events",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "store_id": {
+          "name": "store_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "cart_id": {
+          "name": "cart_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "command_id": {
+          "name": "command_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "intent_summary": {
+          "name": "intent_summary",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "latency_ms": {
+          "name": "latency_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "voice_events_store_id_id": {
+          "name": "voice_events_store_id_id",
+          "columns": [
+            "store_id",
+            "id"
+          ],
+          "isUnique": true
+        },
+        "voice_events_cart_id_command_id_idx": {
+          "name": "voice_events_cart_id_command_id_idx",
+          "columns": [
+            "store_id",
+            "cart_id",
+            "command_id"
+          ],
+          "isUnique": true
+        },
+        "voice_events_created_at_idx": {
+          "name": "voice_events_created_at_idx",
+          "columns": [
+            "store_id",
+            "created_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "voice_events_store_id_stores_id_fk": {
+          "name": "voice_events_store_id_stores_id_fk",
+          "tableFrom": "voice_events",
+          "tableTo": "stores",
+          "columnsFrom": [
+            "store_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "voice_events_store_id_cart_id_carts_store_id_id_fk": {
+          "name": "voice_events_store_id_cart_id_carts_store_id_id_fk",
+          "tableFrom": "voice_events",
+          "tableTo": "carts",
+          "columnsFrom": [
+            "store_id",
+            "cart_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "voice_events_store_id_cart_id_command_id_command_receipts_store_id_cart_id_command_id_fk": {
+          "name": "voice_events_store_id_cart_id_command_id_command_receipts_store_id_cart_id_command_id_fk",
+          "tableFrom": "voice_events",
+          "tableTo": "command_receipts",
+          "columnsFrom": [
+            "store_id",
+            "cart_id",
+            "command_id"
+          ],
+          "columnsTo": [
+            "store_id",
+            "cart_id",
+            "command_id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "voice_events_source_valid": {
+          "name": "voice_events_source_valid",
+          "value": "source IN ('VOICE', 'TEXT', 'TOUCH')"
+        },
+        "voice_events_latency_ms_valid": {
+          "name": "voice_events_latency_ms_valid",
+          "value": "latency_ms BETWEEN 0 AND 9007199254740991"
+        },
+        "voice_events_created_at_valid": {
+          "name": "voice_events_created_at_valid",
+          "value": "created_at BETWEEN 0 AND 9007199254740991"
+        }
+      }
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {}
+  }
+}

@@ -8,3 +8,7 @@
 !src/**
 !public/
 !public/**
+!drizzle/
+!drizzle/**
+!scripts/
+!scripts/database.mts

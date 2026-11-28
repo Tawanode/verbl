@@ -6,6 +6,9 @@
     "node": "22.x"
   },
   "scripts": {
+    "db:migrate": "node scripts/database.mts migrate",
+    "db:seed": "node scripts/database.mts seed",
+    "db:reset-demo": "node scripts/database.mts reset-demo",
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1",
@@ -17,16 +20,21 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "better-sqlite3": "13.2.0",
+    "drizzle-orm": "0.45.4",
     "next": "16.4.6",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
     "@tailwindcss/postcss": "4.3.5",
+    "@types/better-sqlite3": "9.6.0",
     "@types/node": "22.20.7",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "drizzle-kit": "0.31.11",
     "eslint": "9.39.5",
     "eslint-config-next": "16.4.6",
     "postcss": "8.5.34",

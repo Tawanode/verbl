@@ -11,6 +11,7 @@ export default defineConfig({
     { name: "mobile", use: { viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true } },
   ],
   webServer: {
+    env: { DATABASE_PATH: ":memory:" },
     command: `node node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port ${port}`,
     url: `${baseURL}/api/v1/health`,
     reuseExistingServer: false,
