@@ -22,13 +22,19 @@ const proposalSchema = z.strictObject({
   phrase: z.string().trim().min(1).max(128),
   quantity: quantitySchema.optional(),
   oldQuantity: quantitySchema.optional(),
+  selector: z.strictObject({
+    pricePoint: z.string().max(48).optional(),
+    attributes: z.record(z.string().max(64), z.string().max(128)).optional(),
+    sku: idSchema.optional(),
+  }).optional(),
+  reasonCode: z.string().regex(/^[A-Z_]{1,48}$/).optional(),
 });
 export const storedProposal = proposalSchema.extend({
   candidates: z.array(z.strictObject({ id: idSchema, revision: versionSchema })).optional(),
 });
 export type PendingProposal = z.infer<typeof storedProposal>;
 
-const action = z.discriminatedUnion("kind", [
+export const cartActionSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("ADD_ITEM"),
     ...clause,
@@ -56,13 +62,13 @@ const action = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("UNDO"), ...clause }),
   z.strictObject({ kind: z.literal("CANCEL_CART"), ...clause }),
 ]);
-export type CartAction = z.infer<typeof action>;
+export type CartAction = z.infer<typeof cartActionSchema>;
 export const actionRequest = z
   .strictObject({
     commandId: idSchema,
     expectedVersion: versionSchema,
     source: z.enum(["voice", "text", "touch"]).default("touch"),
-    actions: z.array(action).min(1).max(12),
+    actions: z.array(cartActionSchema).min(1).max(12),
   })
   .superRefine(({ actions }, ctx) => {
     if (actions.length > 1 && actions.some((a) => a.kind === "UNDO" || a.kind === "CANCEL_CART")) {

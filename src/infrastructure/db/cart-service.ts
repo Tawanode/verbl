@@ -116,6 +116,20 @@ function scoped(db: Database.Database, store: string, cart: string): CartReposit
         WHERE store_id=? AND cart_id=? AND command_id=?`,
       ).run(JSON.stringify(outcomes), version, store, cart, commandId);
     },
+    diagnostic(command, outcomes, elapsedMs) {
+      const statuses = new Set(outcomes.map((entry) => entry.status));
+      const reasons = [...new Set(outcomes.flatMap((entry) => entry.reasonCode ?? []))];
+      db.prepare(
+        `INSERT INTO voice_events
+        (id,store_id,cart_id,command_id,source,intent_summary,outcome,latency_ms,error_code,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      ).run(
+        randomUUID(), store, cart, command.commandId, command.source.toUpperCase(),
+        outcomes.map((entry) => entry.intent).join(","),
+        statuses.size === 1 ? outcomes[0].status : "partial",
+        elapsedMs, reasons.join(",") || null, Date.now(),
+      );
+    },
     latestChange() {
       const row = db
         .prepare<[string, string], { id: string; before_json: string }>(
@@ -168,6 +182,7 @@ export function cartService(db: Database.Database) {
   return carts({
     read: (work) => db.transaction(work)(),
     write: (work) => db.transaction(work).immediate(),
+    savepoint: (work) => db.transaction(work)(),
     currency: (store) =>
       db
         .prepare<[string], Currency>(

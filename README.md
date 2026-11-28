@@ -1,6 +1,8 @@
 # Verbl
 
-**Words into action.** Verbl is a voice-first commerce operating system for merchant-operated counters. The M2 prototype provides a branded initialization screen and a local commerce API for two fictional stores. It supports persistent carts, checkout review, confirmed sales, stock movements and customer credit.
+**Words into action.** Verbl is a voice-first commerce operating system for merchant-operated counters. The M3 prototype provides a branded initialization screen, a local deterministic commerce engine for two fictional stores (`sweets` and `grocery`), and a contextual natural-language command engine (`POST /api/v1/stores/{storeId}/carts/{cartId}/commands`) supporting English, Hindi (Devanagari), and Hinglish text commands. It supports persistent carts, ambiguity resolution, checkout review, confirmed sales, stock movements, and customer credit without mandatory API keys or external AI services.
+
+> **M3 scope boundary:** M3 implements and verifies **text-based language understanding** over the shared command endpoint. Browser microphone capture, Web Speech API recognition (`SpeechRecognition`), spoken feedback (`speechSynthesis`), and the full interactive counter UI remain deferred to **M4**. Text-fixture results measure deterministic NLP and backend execution, not live microphone speech-recognition accuracy.
 
 ## Run locally with Docker
 
@@ -69,7 +71,8 @@ All paths below are relative to `/api/v1/stores/{storeId}`. Responses use the st
 | `POST /customers` | Provide `name` and optional `phone` to create a store-scoped customer. Selection for credit uses the returned ID. |
 | `GET /carts`, `POST /carts` | List carts or create a new open draft with an empty body or `{}`. Creation returns HTTP 201 and the new cart. |
 | `GET /carts/{cartId}` | Cart version, status, stable line IDs, canonical quantities, live prices, totals and open clarifications. An out-of-range live price produces a null total so the operator can remove the affected line. |
-| `POST /carts/{cartId}/actions` | Apply one ordered group. Returns `commandId`, `cartVersion`, per-clause `outcomes`, `pendingClarifications`, the current `cart` and `feedback`. |
+| `POST /carts/{cartId}/actions` | Apply one ordered structured group. Returns `commandId`, `cartVersion`, per-clause `outcomes`, `pendingClarifications`, the current `cart` and `feedback`. |
+| `POST /carts/{cartId}/commands` | Parse and execute natural-language English, Hindi, or Hinglish billing text (`source`: `"text"` or `"voice"`, max 500 chars / 12 clauses). Returns `commandId`, `cartVersion`, per-clause `outcomes`, `pendingClarifications`, authoritative `cart`, and deterministic `feedback`. |
 | `POST /carts/{cartId}/quote` | Review `expectedVersion`, `settlementKind` and optional `customerId`. Returns priced lines, total, customer selection, currency, cart version and SHA-256 `quoteFingerprint`. |
 | `POST /carts/{cartId}/checkout` | Repeat the review inputs with the fingerprint, a new `requestKey` and `confirmed: true`. Cash and digital also require `fundsReceived: true`. Returns the committed invoice. |
 | `GET /invoices`, `GET /invoices/{invoiceId}` | Store-scoped transaction history, newest first, or invoice header, item snapshots, payments and credit entry. |
@@ -101,7 +104,54 @@ For a cash review, post `{"expectedVersion":1,"settlementKind":"CASH"}` to the c
 
 Retry a lost response with the original key and body. A repeated cart command returns its original outcomes with the current snapshot. Repeated financial requests return the original invoice, payment or movement. Changed requests require fresh IDs. Errors use `{"error":{"code":"…","message":"…"}}` with 400 for malformed JSON or path IDs, 404 for missing resources, 409 for state or retry conflicts, 422 for invalid inputs, 503 for an unavailable database and a sanitized 500 for unexpected failures.
 
-M2 exposes the commerce workflow through the API. Speech parsing, microphone input and the billing UI are later milestones.
+M3 implements the shared deterministic language understanding pipeline (`src/intelligence/`) and `/commands` endpoint. Browser microphone capture, speech recognition, speech synthesis, and the full counter UI are deferred to M4.
+
+## Contextual language engine (M3)
+
+The pure TypeScript pipeline (`normalizer` → `numbers` & `units` → `parser` → `catalogue-matcher` → `context-resolver` → `feedback`) runs deterministically without external LLMs or secret keys, and executes only through `cartService.executeLanguage` inside store-scoped SQLite transactions (`BEGIN IMMEDIATE` with per-clause savepoints).
+
+### Supported capabilities
+
+- **Languages & scripts:** English, Hindi (Devanagari script and digits `०`–`९`), and Hinglish (Latin transliteration).
+- **Numbers & fractions:** Cardinals (`ek`/`one`/`एक` through `sau`/`hundred`, including `chaudah`, `atthais`, `pachaas`), exact decimal strings (`0.75`, `2.5`), and documented fractions (`paav`/`quarter`/`पाव` = ¼, `adha`/`half`/`आधा` = ½, `pauna`/`three quarters`/`पौना` = ¾, `sava`/`one and a quarter`/`सवा` = 1¼, `dedh`/`one and a half`/`डेढ़` = 1½, `dhai`/`two and a half`/`ढाई` = 2½).
+- **Units & qualifiers:** `COUNT` (`piece`, `packet`, `box`, `nag`, `पीस`, `पैकेट`), `MASS` (`g`, `kg`, `ग्राम`, `किलो`), `VOLUME` (`mL`, `L`, `मिली`, `लीटर`), and `LENGTH` (`cm`, `m`, `सेमी`, `मीटर`). Price-point variant selectors (`das wale`, `pachaas wala`, `₹20`) are separated from purchase quantities so `"do Good Day pachaas wale"` bills 2 packets of the ₹50 variant rather than 50 packets.
+- **Intents:** `ADD_ITEM`, `SET_QUANTITY` (including negated corrections such as `"Maggi teen nahi chaar kar do"`), `INCREMENT_QUANTITY` (`"do samose aur daal do"` and unique-line `"do aur daal do"`), `REMOVE_ITEM` (`"oil hatao"`), `UNDO` (`"undo"`, `"pichla hatao"`), `RESOLVE_VARIANT` (`"pachaas wala"`), `DISCARD_PENDING` (`"discard pending"`), and `PREPARE_CHECKOUT` (`"bill banao"`, `"bill bana do"` — opens review only, never commits a sale).
+- **Catalogue matching & safety:** Store-scoped precedence (`SKU` → exact normalized label/alias → product family + qualifier → `Fuse.js` fuzzy candidates capped at 3 requiring explicit confirmation → `UNKNOWN_PRODUCT`). Ambiguous or unknown clauses persist in `pending_clarifications` and block checkout until resolved or discarded. Diagnostics record minimal metadata in `voice_events` without storing raw audio or full transcripts.
+
+### Verified command examples
+
+| Profile | Command example | Authoritative outcome |
+| --- | --- | --- |
+| `sweets` | `"750 gram kaju katli, adha kilo motichoor laddu aur chhe samose"` | Adds S01 (750 g), S02 (500 g), S03 (6 pieces); total `104000` paise (`₹1,040.00`) |
+| `sweets` | `"samose chaar kar do"` → `"pichla hatao"` → `"bill bana do"` | Updates S03 to 4 (`₹1,010.00`), undoes back to `₹1,040.00`, marks ready for checkout review without creating an invoice |
+| `sweets` | `"७५० ग्राम काजू कतली"` / `"आधा किलो मोतीचूर लड्डू"` | Devanagari digits and Hindi script resolve to S01 (750 g) and S02 (500 g) |
+| `grocery` | `"do Good Day"` → `"pachaas wala"` | Persists `AMBIGUOUS_SKU` across G01/G02/G03 (`₹0`), then resolves to 2 × `Good Day ₹50` (`10000` paise) |
+| `grocery` | `"do kilo chawal aur teen Maggi chaudah wale"` → `"Maggi teen nahi chaar kar do"` | Adds G06 (2000 g) + G04 (3 packets), validates prior qty 3 and sets G04 to 4 (`39600` paise / `₹396.00`) |
+
+### Known limitations & unsupported patterns
+
+- **Unsupported compound Hindi numbers:** Expressions combining a modifier with another cardinal (such as `"sawa teen"` or `"pauna do"`) are explicitly rejected (`UNSUPPORTED_NUMBER`) rather than guessed.
+- **No spoken price overrides:** Spoken prices on known items (`"two samose at zero rupees"`) are rejected (`PRICE_OVERRIDE_NOT_ALLOWED`); unknown items with spoken prices remain pending (`UNKNOWN_PRODUCT`) without inventing rates.
+- **Bounded deterministic grammar:** Arbitrary free-form conversation, standalone payment-confirmation phrases (`"pay the bill using cash"`), negations (`"do not add two samose"`), inputs over 500 characters, and inputs with more than 12 clauses are rejected.
+- **No live microphone STT/TTS yet:** Browser speech capture and synthesis are deferred to M4.
+
+### Reproduce the M3 verification & measured latency
+
+Use an isolated Compose project and alternate loopback port with Node 22:
+
+```powershell
+$env:VERBL_PORT = "39470"
+docker compose -p verbl-m3-verify up --build -d --wait
+$cid = (docker ps -q --no-trunc --filter "label=com.docker.compose.project=verbl-m3-verify" --filter "label=com.docker.compose.service=app").Trim()
+node scripts/verify-intelligence.mts exercise verbl-m3-verify
+docker compose -p verbl-m3-verify up -d --force-recreate --wait
+node scripts/verify-intelligence.mts verify verbl-m3-verify $cid
+docker compose -p verbl-m3-verify down -v
+```
+
+- **Automated suite (M3 checkpoint):** `150/150` Vitest tests passed (`11` files: `82` M0–M2 baseline + `7` pure NLP unit tests + `57` command integration tests + `4` edge-case integration tests), `4/4` Playwright tests passed, `typecheck`, `lint` (`--max-warnings=0`), and `next build` passed.
+- **Pure parser + matcher latency (Node `22.23.5`, in-process, 1,000 runs across 10 representative commands after JIT warm-up):** `p50 = 0.009 ms`, `p95 = 0.211 ms`, `max = 1.475 ms`.
+- **Docker HTTP `/commands` end-to-end latency (`scripts/verify-intelligence.mts`, 10 exercise requests against `node:22.23.5-bookworm-slim`):** `p50 = 9.419 ms`, `p95 = 67.356 ms` (post-recreation verification request: `17.926 ms`). These numbers measure server-side NLP and SQLite execution only, excluding future browser STT/TTS latency.
 
 ### Reproduce the production sale checks
 

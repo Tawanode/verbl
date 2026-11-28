@@ -15,8 +15,8 @@ import type {
   Outcome,
   PendingProposal,
 } from "./cart-contracts";
-import { storedProposal } from "./cart-contracts";
-import type { CartPersistence, CartRepository, CartVariant, Currency } from "./cart-repository";
+import { cartActionSchema, storedProposal } from "./cart-contracts";
+import type { CartPersistence, CartRepository, CartVariant, Currency, ReceiptInput } from "./cart-repository";
 import type { Draft } from "./repositories";
 export { actionRequest } from "./cart-contracts";
 
@@ -24,6 +24,17 @@ type CartLine = Draft["items"][number] & CartVariant & { lineTotalMinor: number 
 export interface CartSnapshot extends Omit<Draft, "items">, Currency {
   items: CartLine[];
   totalMinor: number | null;
+}
+
+export type LanguageStep =
+  | Exclude<CartAction, { kind: "CANCEL_CART" }>
+  | { kind: "PREPARE_CHECKOUT" }
+  | { kind: "REJECT"; intent: string; reasonCode: string };
+export type LanguageClause = (cart: CartSnapshot, previous: readonly Outcome[]) => LanguageStep;
+interface TranscriptCommand extends ReceiptInput {
+  source: "voice" | "text";
+  text: string;
+  locale: string;
 }
 
 function found<T>(value: T | undefined, message: string): T {
@@ -225,7 +236,7 @@ function apply(
         ...result,
         intent: action.proposal.intent,
         status: "ambiguous",
-        reasonCode: action.reason,
+        reasonCode: action.proposal.reasonCode ?? action.reason,
         clarificationId,
       };
     }
@@ -241,8 +252,13 @@ function apply(
           "INVALID_PROPOSAL",
           "Discard this unsupported proposal and re-enter the item.",
         );
+      const proposal = parsed.data;
+      if (proposal.reasonCode === "DEPENDENT_CLAUSE" || proposal.reasonCode === "UNSUPPORTED_CLAUSE")
+        throw new CommerceError(422, "REENTER_CLAUSE", "Discard this clause and re-enter the intended instruction.");
+      if (proposal.selector && pending.candidateIds.length === 0)
+        throw new CommerceError(422, "INVALID_CANDIDATE", "No candidate matched the requested selector. Discard and re-enter the item.");
       const variant = found(repo.variant(action.variantId), "Variant not found.");
-      const candidate = parsed.data.candidates?.find((c) => c.id === variant.variant_id);
+      const candidate = proposal.candidates?.find((c) => c.id === variant.variant_id);
       if (pending.candidateIds.length && !pending.candidateIds.includes(variant.variant_id))
         throw new CommerceError(
           422,
@@ -258,10 +274,10 @@ function apply(
       editVariant(
         repo,
         cart,
-        parsed.data.intent,
+        proposal.intent,
         variant,
-        action.quantity ?? parsed.data.quantity,
-        parsed.data.oldQuantity,
+        action.quantity ?? proposal.quantity,
+        proposal.oldQuantity,
       );
       repo.pendingStatus(pending.id, "RESOLVED");
       return { ...result, affectedVariantIds: [variant.variant_id], clarificationId: pending.id };
@@ -283,6 +299,18 @@ function apply(
   }
 }
 
+function applyAndRead(
+  repo: CartRepository, cart: CartSnapshot, money: Currency, commandId: string,
+  action: CartAction, index: number,
+) {
+  const outcome = apply(repo, cart, commandId, action, index);
+  const updated = readCart(repo, money);
+  if (updated.totalMinor === null && action.kind !== "REMOVE_ITEM" && action.kind !== "CANCEL_CART") {
+    throw new CommerceError(422, "MONEY_LIMIT", "Cart total exceeds the permitted amount.");
+  }
+  return { outcome, cart: updated };
+}
+
 function response(commandId: string, outcomes: Outcome[], cart: CartSnapshot) {
   const feedback = cart.pending.length
     ? "Cart updated. Clarification required."
@@ -299,6 +327,43 @@ function response(commandId: string, outcomes: Outcome[], cart: CartSnapshot) {
 
 export function carts(persistence: CartPersistence) {
   const currency = (storeId: string) => found(persistence.currency(storeId), "Store not found.");
+  function executeGroup(
+    storeId: string,
+    cartId: string,
+    command: ReceiptInput,
+    work: (repo: CartRepository, cart: CartSnapshot, money: Currency) =>
+      { cart: CartSnapshot; outcomes: Outcome[]; auditKind?: string },
+    startedAt?: number,
+  ) {
+    return persistence.write(() => {
+      const repo = persistence.forCart(storeId, cartId);
+      const money = currency(storeId);
+      // Fingerprint the submitted input, never the context-dependent actions it resolved to.
+      const hash = fingerprint({ storeId, cartId, ...command });
+      const previous = repo.receipt(command.commandId);
+      if (previous && previous.hash !== hash)
+        throw new CommerceError(409, "COMMAND_CONFLICT", "The command ID was already used for different input.");
+      let cart = readCart(repo, money);
+      if (previous) return response(command.commandId, previous.outcomes, cart);
+      assertOpen(cart);
+      if (cart.version !== command.expectedVersion)
+        throw new CommerceError(409, "STALE_VERSION", "Reload the current cart and retry.");
+
+      const before = state(cart);
+      repo.startReceipt(command, hash);
+      const result = work(repo, cart, money);
+      cart = result.cart;
+      if (result.auditKind) {
+        repo.audit(command.commandId, cart.version + 1, result.auditKind, before, state(cart));
+        repo.advance(cart.version, result.auditKind === "CANCEL_CART");
+        cart = readCart(repo, money);
+      }
+      repo.finishReceipt(command.commandId, cart.version, result.outcomes);
+      if (startedAt !== undefined)
+        repo.diagnostic(command, result.outcomes, Math.round(performance.now() - startedAt));
+      return response(command.commandId, result.outcomes, cart);
+    });
+  }
   return {
     create(storeId: string) {
       return persistence.write(() => {
@@ -314,42 +379,56 @@ export function carts(persistence: CartPersistence) {
       );
     },
     execute(storeId: string, cartId: string, command: CartCommand) {
-      return persistence.write(() => {
-        const repo = persistence.forCart(storeId, cartId);
-        const money = currency(storeId);
-        const hash = fingerprint({ storeId, cartId, ...command });
-        const previous = repo.receipt(command.commandId);
-        if (previous && previous.hash !== hash)
-          throw new CommerceError(
-            409,
-            "COMMAND_CONFLICT",
-            "The command ID was already used for different input.",
-          );
-        let cart = readCart(repo, money);
-        if (previous) return response(command.commandId, previous.outcomes, cart);
-        assertOpen(cart);
-        if (cart.version !== command.expectedVersion)
-          throw new CommerceError(409, "STALE_VERSION", "Reload the current cart and retry.");
-        const before = state(cart);
-        repo.startReceipt(command, hash);
+      return executeGroup(storeId, cartId, command, (repo, cart, money) => {
         const outcomes: Outcome[] = [];
         for (const [index, action] of command.actions.entries()) {
-          outcomes.push(apply(repo, cart, command.commandId, action, index));
-          cart = readCart(repo, money);
-          if (
-            cart.totalMinor === null &&
-            action.kind !== "REMOVE_ITEM" &&
-            action.kind !== "CANCEL_CART"
-          )
-            throw new CommerceError(422, "MONEY_LIMIT", "Cart total exceeds the permitted amount.");
+          const result = applyAndRead(repo, cart, money, command.commandId, action, index);
+          outcomes.push(result.outcome);
+          cart = result.cart;
         }
-        const version = cart.version + 1;
-        const kind = command.actions.length === 1 ? command.actions[0].kind : "GROUP";
-        repo.audit(command.commandId, version, kind, before, state(cart));
-        repo.advance(cart.version, kind === "CANCEL_CART");
-        repo.finishReceipt(command.commandId, version, outcomes);
-        return response(command.commandId, outcomes, readCart(repo, money));
+        return { cart, outcomes, auditKind: command.actions.length === 1 ? command.actions[0].kind : "GROUP" };
       });
+    },
+    executeLanguage(
+      storeId: string, cartId: string, command: TranscriptCommand,
+      clauses: readonly LanguageClause[], startedAt: number,
+    ) {
+      return executeGroup(storeId, cartId, command, (repo, cart, money) => {
+        if (!clauses.length || clauses.length > 12)
+          throw new CommerceError(422, "INVALID_CLAUSES", "Use one to twelve clauses per command.");
+        const outcomes: Outcome[] = [];
+        let auditKind: string | undefined;
+        for (const [clauseIndex, resolve] of clauses.entries()) {
+          const step = resolve(cart, outcomes);
+          const intent = step.kind === "REJECT" ? step.intent : step.kind;
+          const outcome: Outcome = { clauseIndex, intent, status: "rejected", affectedVariantIds: [] };
+          if (step.kind === "UNDO" && clauses.length > 1)
+            throw new CommerceError(422, "SEPARATE_UNDO", "Issue undo as a separate command.");
+          try {
+            if (step.kind === "REJECT") {
+              outcomes.push({ ...outcome, reasonCode: step.reasonCode });
+            } else if (step.kind === "PREPARE_CHECKOUT") {
+              if (clauses.length > 1)
+                throw new CommerceError(422, "SEPARATE_CHECKOUT", "Request checkout separately.");
+              requireBillableCart(cart);
+              outcomes.push({ ...outcome, status: "applied" });
+            } else {
+              const action = cartActionSchema.parse({ ...step, clauseIndex });
+              // Nested SQLite transaction rolls back even errors raised after a line write.
+              const result = persistence.savepoint(() =>
+                applyAndRead(repo, cart, money, command.commandId, action, clauseIndex),
+              );
+              cart = result.cart;
+              outcomes.push(result.outcome);
+              auditKind = clauses.length === 1 ? step.kind : "GROUP";
+            }
+          } catch (error) {
+            if (!(error instanceof CommerceError)) throw error;
+            outcomes.push({ ...outcome, reasonCode: error.code });
+          }
+        }
+        return { cart, outcomes, auditKind };
+      }, startedAt);
     },
   };
 }

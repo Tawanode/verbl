@@ -20,6 +20,8 @@ export interface Currency {
   currencyScale: number;
 }
 
+export type ReceiptInput = Pick<CartCommand, "commandId" | "expectedVersion" | "source">;
+
 // All operations on this port are bound to one explicit (store, cart) pair.
 export interface CartRepository {
   draft(): Draft | undefined;
@@ -37,8 +39,9 @@ export interface CartRepository {
   ): void;
   pendingStatus(id: string, status: "OPEN" | "RESOLVED" | "DISCARDED"): void;
   receipt(commandId: string): { hash: string; outcomes: Outcome[] } | undefined;
-  startReceipt(command: CartCommand, hash: string): void;
+  startReceipt(command: ReceiptInput, hash: string): void;
   finishReceipt(commandId: string, version: number, outcomes: Outcome[]): void;
+  diagnostic(command: ReceiptInput, outcomes: Outcome[], elapsedMs: number): void;
   latestChange(): { id: string; before: HistoryState } | undefined;
   markUndone(id: string): void;
   audit(
@@ -54,6 +57,7 @@ export interface CartRepository {
 export interface CartPersistence {
   read<T>(work: () => T): T;
   write<T>(work: () => T): T;
+  savepoint<T>(work: () => T): T;
   currency(storeId: string): Currency | undefined;
   insertCart(storeId: string, cartId: string): void;
   forCart(storeId: string, cartId: string): CartRepository;
