@@ -21,6 +21,7 @@ const UNIT_ALIASES = new Map<string, { unit: CanonicalUnit; dimension: Measureme
   ["items", { unit: "piece", dimension: "COUNT" }],
   ["nag", { unit: "piece", dimension: "COUNT" }],
   ["पीस", { unit: "piece", dimension: "COUNT" }],
+  ["पीसेस", { unit: "piece", dimension: "COUNT" }],
   ["नग", { unit: "piece", dimension: "COUNT" }],
 
   ["packet", { unit: "packet", dimension: "COUNT" }],
@@ -30,6 +31,7 @@ const UNIT_ALIASES = new Map<string, { unit: CanonicalUnit; dimension: Measureme
   ["pkt", { unit: "packet", dimension: "COUNT" }],
   ["pkts", { unit: "packet", dimension: "COUNT" }],
   ["पैकेट", { unit: "packet", dimension: "COUNT" }],
+  ["पैकेट्स", { unit: "packet", dimension: "COUNT" }],
 
   ["box", { unit: "box", dimension: "COUNT" }],
   ["boxes", { unit: "box", dimension: "COUNT" }],
@@ -44,6 +46,7 @@ const UNIT_ALIASES = new Map<string, { unit: CanonicalUnit; dimension: Measureme
   ["gram", { unit: "g", dimension: "MASS" }],
   ["grams", { unit: "g", dimension: "MASS" }],
   ["ग्राम", { unit: "g", dimension: "MASS" }],
+  ["ग्राम्स", { unit: "g", dimension: "MASS" }],
 
   ["kg", { unit: "kg", dimension: "MASS" }],
   ["kgs", { unit: "kg", dimension: "MASS" }],

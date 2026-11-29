@@ -1,7 +1,7 @@
 import Fuse from "fuse.js";
 import type { CatalogueEntry } from "../application/repositories";
 import type { TargetSelector } from "./contracts";
-import { normalizeCatalogueKey } from "./normalizer";
+import { canonicalCrossScriptKey, normalizeCatalogueKey } from "./normalizer";
 
 export type MatchResult =
   | { kind: "EXACT"; entry: CatalogueEntry }
@@ -9,6 +9,127 @@ export type MatchResult =
   | { kind: "FUZZY"; candidates: CatalogueEntry[] }
   | { kind: "NO_MATCHING_VARIANT" }
   | { kind: "UNKNOWN" };
+
+// Controlled cross-script phonetic normalization for known Hindi/English billing
+// script variations (e.g. Devanagari transliteration "motichur" vs "motichoor").
+const CROSS_SCRIPT_EQUIVALENTS: Record<string, string> = {
+  "kaju katli": "kaju katli",
+  "kaju katali": "kaju katli",
+  "kaju ki katli": "kaju katli",
+  "kaju ki katali": "kaju katli",
+  "kaju katri": "kaju katli",
+  "motichur laddu": "motichoor laddu",
+  "motichur ke laddu": "motichoor laddu",
+  "motichoor ke laddu": "motichoor laddu",
+  "motichoor ladoo": "motichoor laddu",
+  "motichur ladoo": "motichoor laddu",
+  "laddoo": "motichoor laddu",
+  "ladoo": "motichoor laddu",
+  "laddu": "motichoor laddu",
+  "samosa": "samosa",
+  "samose": "samosa",
+  "samoson": "samosa",
+  "rasmalai": "rasmalai box",
+  "rasmalai boks": "rasmalai box",
+  "gulab jamun": "gulab jamun",
+  "jalebi": "jalebi",
+  "jalebiya": "jalebi",
+  "kachori": "kachori",
+  "kachauri": "kachori",
+  "lassi": "lassi",
+  "gud de": "good day",
+  "good day": "good day",
+  "maigi": "maggi",
+  "magi": "maggi",
+  "maggi": "maggi",
+  "parle ji": "parle g",
+  "parle g": "parle g",
+  "chaval": "chawal",
+  "chaawal": "chawal",
+  "chawal": "chawal",
+  "basmati chaval": "basmati rice",
+  "basmati chawal": "basmati rice",
+  "tel": "oil",
+  "sarson ka tel": "oil",
+  "chini": "cheeni",
+  "cheeni": "cheeni",
+  "shakkar": "cheeni",
+  "dudh": "milk",
+  "doodh": "milk",
+};
+
+export function canonicalKeysForPhrase(phrase: string, unitHint?: string): string[] {
+  const base = normalizeCatalogueKey(phrase);
+  if (!base) return [];
+
+  const variants = new Set<string>([base]);
+  const withoutConnectors = base
+    .replace(/(?:^|\s)(ki|ke|ka|की|के|का)(?=\s|$)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (withoutConnectors) variants.add(withoutConnectors);
+
+  if (unitHint) {
+    const unitLower = unitHint.toLowerCase();
+    variants.add(`${base} ${unitLower}`);
+    if (withoutConnectors) variants.add(`${withoutConnectors} ${unitLower}`);
+  }
+
+  // Only apply Devanagari transliteration & controlled phonetic map when Devanagari
+  // script or an exact known Hinglish equivalent exists, so genuine typos like
+  // "kaju katlee" remain fuzzy-matched for confirmation.
+  const hasDevanagari = /[\u0900-\u097F]/u.test(base);
+  if (hasDevanagari) {
+    const transliterated = canonicalCrossScriptKey(base);
+    if (transliterated) {
+      variants.add(transliterated);
+      const mapped = CROSS_SCRIPT_EQUIVALENTS[transliterated];
+      if (mapped) variants.add(mapped);
+    }
+    if (withoutConnectors) {
+      const translitNoConn = canonicalCrossScriptKey(withoutConnectors);
+      if (translitNoConn) {
+        variants.add(translitNoConn);
+        const mapped = CROSS_SCRIPT_EQUIVALENTS[translitNoConn];
+        if (mapped) variants.add(mapped);
+      }
+    }
+  } else {
+    const mapped = CROSS_SCRIPT_EQUIVALENTS[base] ?? CROSS_SCRIPT_EQUIVALENTS[withoutConnectors];
+    if (mapped) variants.add(mapped);
+  }
+
+  return [...variants];
+}
+
+export function entryExactKeys(entry: CatalogueEntry): Set<string> {
+  const keys = new Set<string>();
+  const add = (raw: string) => {
+    const norm = normalizeCatalogueKey(raw);
+    if (norm) keys.add(norm);
+    const cross = canonicalCrossScriptKey(raw);
+    if (cross) keys.add(cross);
+  };
+  add(entry.name);
+  add(entry.label);
+  for (const alias of entry.aliases) {
+    add(alias.alias);
+  }
+  return keys;
+}
+
+export function phraseMatchesCatalogueEntry(
+  phrase: string,
+  entry: CatalogueEntry,
+  unitHint?: string,
+): boolean {
+  const key = normalizeCatalogueKey(phrase);
+  if (!key) return false;
+  if (entry.sku.toLowerCase() === key) return true;
+  const candidateKeys = canonicalKeysForPhrase(phrase, unitHint);
+  const entryKeys = entryExactKeys(entry);
+  return candidateKeys.some((candidate) => entryKeys.has(candidate));
+}
 
 function matchesSelector(entry: CatalogueEntry, selector?: TargetSelector): boolean {
   if (!selector) return true;
@@ -87,22 +208,15 @@ export function matchCatalogue(
     return { kind: "AMBIGUOUS", candidates: sortDeterministically(filtered) };
   }
 
-  // 2. Exact normalized variant label or variant alias
-  const matchKeys = unitHint ? [key, `${key} ${unitHint.toLowerCase()}`] : [key];
-  const exactVariantMatches = uniqueByVariant(
+  // 2 & 3. Exact normalized variant label, alias, cross-script key, or parent family
+  const matchKeys = canonicalKeysForPhrase(phrase, unitHint);
+  const exactPool = uniqueByVariant(
     catalogue.filter((entry) => {
-      const labelKey = normalizeCatalogueKey(entry.label);
-      if (matchKeys.includes(labelKey)) return true;
-      return entry.aliases.some((alias) => matchKeys.includes(normalizeCatalogueKey(alias.alias)));
+      const keys = entryExactKeys(entry);
+      return matchKeys.some((candidateKey) => keys.has(candidateKey));
     }),
   );
 
-  // 3. Exact normalized product family name
-  const familyMatches = uniqueByVariant(
-    catalogue.filter((entry) => matchKeys.includes(normalizeCatalogueKey(entry.name))),
-  );
-
-  const exactPool = uniqueByVariant([...exactVariantMatches, ...familyMatches]);
   if (exactPool.length > 0) {
     const filtered = exactPool.filter((entry) => matchesSelector(entry, selector));
     if (filtered.length === 1) {
@@ -114,7 +228,7 @@ export function matchCatalogue(
     return { kind: "NO_MATCHING_VARIANT" };
   }
 
-  // 4. Fuzzy candidate matching via Fuse.js (never auto-billed without confirmation)
+  // 4. Fuzzy candidate matching via Fuse.js (requires explicit operator confirmation)
   const searchable = catalogue.flatMap((entry) => {
     const terms = new Set([
       normalizeCatalogueKey(entry.name),
@@ -125,6 +239,7 @@ export function matchCatalogue(
     return [...terms].map((term) => ({ entry, term }));
   });
 
+  const fuzzyQuery = /[\u0900-\u097F]/u.test(key) ? canonicalCrossScriptKey(key) : key;
   const fuse = new Fuse(searchable, {
     keys: ["term"],
     threshold: 0.3,
@@ -133,7 +248,7 @@ export function matchCatalogue(
     minMatchCharLength: 2,
   });
 
-  const hits = fuse.search(key);
+  const hits = fuse.search(fuzzyQuery);
   if (hits.length > 0) {
     const bestByVariant = new Map<string, { entry: CatalogueEntry; score: number }>();
     for (const hit of hits) {
@@ -171,4 +286,76 @@ export function filterEntriesBySelector(
   selector: TargetSelector,
 ): CatalogueEntry[] {
   return sortDeterministically(entries.filter((entry) => matchesSelector(entry, selector)));
+}
+
+function boundedEditDistance(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (Math.abs(m - n) > 3) return Math.abs(m - n);
+  const prev = new Array<number>(n + 1);
+  const curr = new Array<number>(n + 1);
+  for (let j = 0; j <= n; j += 1) prev[j] = j;
+  for (let i = 1; i <= m; i += 1) {
+    curr[0] = i;
+    for (let j = 1; j <= n; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    for (let j = 0; j <= n; j += 1) prev[j] = curr[j];
+  }
+  return prev[n];
+}
+
+/**
+ * Resolves a product phrase against a restricted candidate pool (such as existing
+ * cart variants) using exact matching, Fuse.js fuzzy scoring, and bounded
+ * cross-script phonetic edit similarity while never falling back arbitrarily.
+ */
+export function matchScopedCandidatesFuzzy(
+  phrase: string,
+  entries: readonly CatalogueEntry[],
+  selector?: TargetSelector,
+  unitHint?: string,
+): CatalogueEntry[] {
+  if (entries.length === 0) return [];
+  const filteredPool = entries.filter((e) => matchesSelector(e, selector));
+  if (filteredPool.length === 0) return [];
+
+  const fuseResult = matchCatalogue(phrase, filteredPool, selector, unitHint);
+  if (fuseResult.kind === "EXACT") return [fuseResult.entry];
+  if (fuseResult.kind === "AMBIGUOUS" || fuseResult.kind === "FUZZY") {
+    return fuseResult.candidates;
+  }
+
+  const queryKeys = canonicalKeysForPhrase(phrase, unitHint);
+  const primaryQuery = canonicalCrossScriptKey(phrase);
+  if (primaryQuery && !queryKeys.includes(primaryQuery)) queryKeys.push(primaryQuery);
+
+  let bestDist = Infinity;
+  const scored: { entry: CatalogueEntry; dist: number }[] = [];
+
+  for (const entry of filteredPool) {
+    const entryKeys = entryExactKeys(entry);
+    let minEntryDist = Infinity;
+    for (const qk of queryKeys) {
+      if (qk.length < 4) continue;
+      for (const ek of entryKeys) {
+        if (ek.length < 4) continue;
+        const maxLen = Math.max(qk.length, ek.length);
+        const maxAllowed = maxLen >= 8 ? 2 : 1;
+        const d = boundedEditDistance(qk, ek);
+        if (d <= maxAllowed && d / maxLen <= 0.25 && d < minEntryDist) {
+          minEntryDist = d;
+        }
+      }
+    }
+    if (minEntryDist < Infinity) {
+      scored.push({ entry, dist: minEntryDist });
+      if (minEntryDist < bestDist) bestDist = minEntryDist;
+    }
+  }
+
+  return sortDeterministically(
+    scored.filter((s) => s.dist === bestDist).map((s) => s.entry),
+  ).slice(0, 3);
 }

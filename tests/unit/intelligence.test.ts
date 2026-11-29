@@ -124,10 +124,48 @@ describe("M3 pure NLP normalization, numbers, units, parser and matcher", () => 
     }
 
     expect(matchNumberAt(["sawa", "teen"], 0)?.result).toEqual({
-      ok: false,
-      reasonCode: "UNSUPPORTED_NUMBER",
+      ok: true,
+      value: { numerator: 13, denominator: 4 },
       raw: "sawa teen",
     });
+
+    const m41NumberCases: Array<[string[], number, number]> = [
+      [["साढ़े", "सात", "सौ"], 750, 1],
+      [["सात", "सौ", "पचास"], 750, 1],
+      [["डेढ़", "सौ"], 150, 1],
+      [["ढाई", "सौ"], 250, 1],
+      [["सवा", "सौ"], 125, 1],
+      [["साढ़े", "तीन", "सौ"], 350, 1],
+      [["पौने", "पाँच", "सौ"], 475, 1],
+      [["सवा"], 5, 4],
+      [["पौने", "दो"], 7, 4],
+      [["साढ़े", "तीन"], 7, 2],
+      [["डेढ़"], 3, 2],
+      [["ढाई"], 5, 2],
+      [["पौना"], 3, 4],
+      [["sawa", "do"], 9, 4],
+      [["paune", "do"], 7, 4],
+      [["paune", "teen"], 11, 4],
+      [["sadhe", "teen"], 7, 2],
+      [["dedh", "sau"], 150, 1],
+      [["dhai", "sau"], 250, 1],
+      [["sadhe", "saat", "sau"], 750, 1],
+      [["saat", "sau", "pachas"], 750, 1],
+    ];
+    for (const [tokens, numerator, denominator] of m41NumberCases) {
+      expect(matchNumberAt(tokens, 0)?.result).toEqual({
+        ok: true,
+        value: { numerator, denominator },
+        raw: tokens.join(" "),
+      });
+    }
+    expect(matchNumberAt(["डेढ़", "हजार"], 0)?.result).toEqual({
+      ok: true,
+      value: { numerator: 1500, denominator: 1 },
+      raw: "डेढ़ हजार",
+    });
+    expect(matchNumberAt(["sadhe", "ek"], 0)?.result.ok).toBe(false);
+    expect(matchNumberAt(["paune", "ek"], 0)?.result.ok).toBe(false);
     expect(matchNumberAt(["-2"], 0)?.result).toEqual({
       ok: false,
       reasonCode: "INVALID_QUANTITY",
@@ -236,5 +274,75 @@ describe("M3 pure NLP normalization, numbers, units, parser and matcher", () => 
     expect(parsed[5].clauses[0]).toMatchObject({ kind: "PREPARE_CHECKOUT" });
     expect(parsed[6].clauses[0]).toMatchObject({ kind: "INCREMENT_QUANTITY", phrase: "" });
     expect(elapsedMs).toBeLessThan(1000);
+  });
+
+  it("handles M4.1 cross-script products, leading corrections, and short variant replies", () => {
+    const devanagariExact = matchCatalogue("काजू की कतली", sampleCatalogue);
+    expect(devanagariExact).toMatchObject({ kind: "EXACT", entry: { variantId: "sweets-S01" } });
+
+    const jalebiDevanagari = matchCatalogue("जलेबी", [
+      ...sampleCatalogue,
+      {
+        productId: "sweets-p-S06",
+        name: "Jalebi",
+        variantId: "sweets-S06",
+        sku: "S06",
+        label: "Standard",
+        barcode: null,
+        dimension: "weight",
+        displayUnit: "g",
+        priceBasisQty: 100,
+        rateMinor: 3000,
+        stockQty: 4000,
+        revision: 1,
+        lowStockQty: 500,
+        attributes: {},
+        aliases: [
+          { alias: "जलेबी", locale: "hi-IN" },
+          { alias: "गरमा गरम जलेबी", locale: "hi-IN" },
+          { alias: "jalebi", locale: "en-IN" },
+        ],
+      },
+    ]);
+    expect(jalebiDevanagari).toMatchObject({ kind: "EXACT", entry: { variantId: "sweets-S06" } });
+
+    const leadingCorrection = parseTranscript("नहीं, समोसे चार कर दो");
+    expect(leadingCorrection.clauses).toHaveLength(1);
+    expect(leadingCorrection.clauses[0]).toMatchObject({
+      kind: "SET_QUANTITY",
+      phrase: "समोसे",
+      quantity: { ok: true, value: { numerator: 4, denominator: 1 } },
+    });
+
+    const fillerStripped = parseTranscript("साढ़े सात सौ ग्राम काजू कतली दीजिए");
+    expect(fillerStripped.clauses[0]).toMatchObject({
+      kind: "ADD_ITEM",
+      phrase: "काजू कतली",
+      unit: "g",
+      quantity: { ok: true, value: { numerator: 750, denominator: 1 } },
+    });
+
+    for (const shortReply of [
+      "pachas wala",
+      "pachaas wala",
+      "pacchas wala",
+      "pachass wala",
+      "पचास वाला",
+      "पचास वाले",
+      "50 wala",
+      "50 वाला",
+      "fifty wala",
+      "fifty rupees",
+      "the fifty one",
+      "fifty",
+      "पचास",
+      "पचास का",
+    ]) {
+      const parsedReply = parseTranscript(shortReply);
+      expect(parsedReply.clauses[0]).toMatchObject({
+        kind: "RESOLVE_VARIANT",
+        selector: { pricePoint: "50" },
+      });
+    }
   });
 });

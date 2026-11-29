@@ -1,8 +1,14 @@
 import { z } from "zod";
-import { idSchema, versionSchema } from "../shared/contracts";
 
 export const MAX_COMMAND_CHARS = 500;
 export const MAX_COMMAND_CLAUSES = 12;
+
+const idSchema = z
+  .string()
+  .min(1)
+  .max(128)
+  .refine((id) => id.trim() === id && !/[\u0000-\u001f]/u.test(id));
+const versionSchema = z.number().int().nonnegative();
 
 export const commandRequestSchema = z.strictObject({
   commandId: idSchema,
@@ -37,16 +43,38 @@ export interface TargetSelector {
   sku?: string;
 }
 
+export type ContextualRefKind = "pronoun_it" | "ordinal_first" | "same_last" | "confirm_pending";
+
+export interface ScaleRatio {
+  numerator: number;
+  denominator: number;
+}
+
+export interface RepairCandidateSpec {
+  label: string;
+  quantity: number;
+  unit?: string;
+}
+
+export interface UncertainNumberSpec {
+  kind: "time_format" | "homophone" | "repetition";
+  rawToken: string;
+  candidates: RepairCandidateSpec[];
+}
+
 export type ParsedClause =
   | {
       kind: "ADD_ITEM";
       clauseIndex: number;
       raw: string;
       phrase: string;
+      hasOrderCue?: boolean;
       quantity?: ParsedNumberResult;
       unit?: string;
       selector?: TargetSelector;
       spokenPriceMinor?: number;
+      contextualRef?: ContextualRefKind;
+      uncertainNumber?: UncertainNumberSpec;
     }
   | {
       kind: "SET_QUANTITY";
@@ -58,6 +86,10 @@ export type ParsedClause =
       oldQuantity?: ParsedNumberResult;
       oldUnit?: string;
       selector?: TargetSelector;
+      contextualRef?: ContextualRefKind;
+      halfOfCurrent?: boolean;
+      scaleMultiplier?: ScaleRatio;
+      uncertainNumber?: UncertainNumberSpec;
     }
   | {
       kind: "INCREMENT_QUANTITY";
@@ -67,6 +99,23 @@ export type ParsedClause =
       quantity?: ParsedNumberResult;
       unit?: string;
       selector?: TargetSelector;
+      contextualRef?: ContextualRefKind;
+      percentageDelta?: ScaleRatio;
+      uncertainNumber?: UncertainNumberSpec;
+    }
+  | {
+      kind: "DECREMENT_QUANTITY";
+      clauseIndex: number;
+      raw: string;
+      phrase: string;
+      quantity?: ParsedNumberResult;
+      unit?: string;
+      selector?: TargetSelector;
+      contextualRef?: ContextualRefKind;
+      vagueQuantity?: boolean;
+      fractionOfCurrent?: ScaleRatio;
+      percentageDelta?: ScaleRatio;
+      uncertainNumber?: UncertainNumberSpec;
     }
   | {
       kind: "REMOVE_ITEM";
@@ -74,6 +123,14 @@ export type ParsedClause =
       raw: string;
       phrase: string;
       selector?: TargetSelector;
+      contextualRef?: ContextualRefKind;
+    }
+  | {
+      kind: "PROVIDE_QUANTITY";
+      clauseIndex: number;
+      raw: string;
+      quantity: ParsedNumberResult;
+      unit?: string;
     }
   | {
       kind: "RESOLVE_VARIANT";
@@ -81,12 +138,14 @@ export type ParsedClause =
       raw: string;
       phrase?: string;
       selector: TargetSelector;
+      contextualRef?: ContextualRefKind;
     }
   | {
       kind: "DISCARD_PENDING";
       clauseIndex: number;
       raw: string;
       phrase?: string;
+      contextualRef?: ContextualRefKind;
     }
   | {
       kind: "UNDO";

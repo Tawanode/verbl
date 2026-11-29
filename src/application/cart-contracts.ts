@@ -9,7 +9,13 @@ const lineEdit = {
   quantity: quantitySchema,
   oldQuantity: quantitySchema.optional(),
 };
-const editIntent = z.enum(["ADD_ITEM", "SET_QUANTITY", "INCREMENT_QUANTITY", "REMOVE_ITEM"]);
+const editIntent = z.enum([
+  "ADD_ITEM",
+  "SET_QUANTITY",
+  "INCREMENT_QUANTITY",
+  "DECREMENT_QUANTITY",
+  "REMOVE_ITEM",
+]);
 const reason = z.enum([
   "AMBIGUOUS_SKU",
   "UNKNOWN_PRODUCT",
@@ -17,6 +23,10 @@ const reason = z.enum([
   "INVALID_UNIT",
   "OTHER",
 ]);
+const repairOptionSchema = z.strictObject({
+  label: z.string().trim().min(1).max(64),
+  quantity: quantitySchema,
+});
 const proposalSchema = z.strictObject({
   intent: editIntent,
   phrase: z.string().trim().min(1).max(128),
@@ -28,6 +38,18 @@ const proposalSchema = z.strictObject({
     sku: idSchema.optional(),
   }).optional(),
   reasonCode: z.string().regex(/^[A-Z_]{1,48}$/).optional(),
+  missingSlot: z.enum(["PRODUCT", "QUANTITY", "UNIT", "VARIANT", "TARGET", "NUMBER_CONFIRM"]).optional(),
+  unitHint: z.string().max(24).optional(),
+  targetLineId: idSchema.optional(),
+  repairOptions: z.array(repairOptionSchema).max(4).optional(),
+  scaleMultiplier: z.strictObject({
+    numerator: z.int().positive().max(100),
+    denominator: z.int().positive().max(100),
+  }).optional(),
+  percentageDelta: z.strictObject({
+    numerator: z.int().positive().max(1000),
+    denominator: z.int().positive().max(1000),
+  }).optional(),
 });
 export const storedProposal = proposalSchema.extend({
   candidates: z.array(z.strictObject({ id: idSchema, revision: versionSchema })).optional(),
@@ -43,6 +65,7 @@ export const cartActionSchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({ kind: z.literal("SET_QUANTITY"), ...lineEdit }),
   z.strictObject({ kind: z.literal("INCREMENT_QUANTITY"), ...lineEdit }),
+  z.strictObject({ kind: z.literal("DECREMENT_QUANTITY"), ...lineEdit }),
   z.strictObject({ kind: z.literal("REMOVE_ITEM"), ...clause, lineId: idSchema }),
   z.strictObject({
     kind: z.literal("PENDING_CLARIFICATION"),

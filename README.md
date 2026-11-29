@@ -1,8 +1,8 @@
 # Verbl
 
-**Words into action.** Verbl is a voice-first commerce operating system for merchant-operated counters. The M3 prototype provides a branded initialization screen, a local deterministic commerce engine for two fictional stores (`sweets` and `grocery`), and a contextual natural-language command engine (`POST /api/v1/stores/{storeId}/carts/{cartId}/commands`) supporting English, Hindi (Devanagari), and Hinglish text commands. It supports persistent carts, ambiguity resolution, checkout review, confirmed sales, stock movements, and customer credit without mandatory API keys or external AI services.
+**Words into action.** Verbl is a multilingual voice-first commerce operating system for merchant-operated counters. The **M4 Live Counter** prototype pairs the deterministic commerce engine and store-scoped SQLite persistence (`sweets` and `grocery`) with an interactive billing workspace (`/`), continuous voice capture (Browser Web Speech API and an optional Local Faster Whisper `medium` sidecar), contextual dialogue memory, and explicit human-confirmed checkout without mandatory API keys or external AI services.
 
-> **M3 scope boundary:** M3 implements and verifies **text-based language understanding** over the shared command endpoint. Browser microphone capture, Web Speech API recognition (`SpeechRecognition`), spoken feedback (`speechSynthesis`), and the full interactive counter UI remain deferred to **M4**. Text-fixture results measure deterministic NLP and backend execution, not live microphone speech-recognition accuracy.
+> **M4 prototype scope:** Verbl runs out of the box via `docker compose up --build -d --wait` with zero `.env` files, API keys, Python packages, or Whisper weights using browser speech recognition (`SpeechRecognition` in desktop Chrome/Edge), direct text commands, and manual item entry. Spoken voice commands can prepare checkout review (`PREPARE_CHECKOUT`), but invoice creation, cash/digital fund acknowledgement, credit assignment, stock adjustments, and repayments always require explicit operator confirmation in the UI or confirmed API calls.
 
 ## Run locally with Docker
 
@@ -12,7 +12,7 @@ From the repository root, with Docker Engine and the Compose plugin running, use
 docker compose up --build -d --wait
 ```
 
-Open the [initialization screen](http://localhost:3000) or [application health](http://localhost:3000/api/v1/health). The default configuration needs zero API keys, external databases, or environment files. Compose publishes the app on loopback. To use another host port, set `VERBL_PORT` in your shell or copy the optional [.env.example](.env.example) to `.env` and edit it.
+Open the [Live Counter](http://localhost:3000) or [application health](http://localhost:3000/api/v1/health). The default configuration needs zero API keys, external databases, Python runtimes, Whisper model weights, or environment files. Compose publishes the app on loopback. To use another host port, set `VERBL_PORT` in your shell or copy the optional [.env.example](.env.example) to `.env` and edit it.
 
 ```sh
 docker compose ps
@@ -45,7 +45,34 @@ npm run build
 docker compose config --quiet
 ```
 
-`npm test` runs Vitest once. Use `npm run test:unit` or `npm run test:integration` to select a suite. Playwright starts its own local web server on port 3100 and checks keyboard access and health navigation at desktop and mobile widths. After a local production build, `npm start` serves it on loopback. Docker sets `VERBL_STANDALONE=1` during its build to package the standalone server.
+`npm test` runs Vitest once. Use `npm run test:unit` or `npm run test:integration` to select a suite. Playwright starts its own local web server on port 3100 and verifies the Live Counter workflow, ambiguity clarification, simulated speech lifecycle events, responsive layouts (desktop and mobile), and health navigation. After a local production build, `npm start` serves it on loopback. Docker sets `VERBL_STANDALONE=1` during its build to package the standalone server.
+
+## Live Counter & voice architecture (M4)
+
+### Counter workspace and explicit financial confirmation
+
+- **Store profiles:** Switch between `sweets` (`Sweet shop`) and `grocery` (`General store`) at the counter header. Draft carts, clarifications, customers, and invoices remain strictly isolated per store.
+- **Multimodal input (same backend path):** Operators can speak continuously via microphone (`Browser Speech` or optional `Local Whisper`), type commands in the command bar (`Type a command`), tap `Add item` for manual structured catalogue entry, resolve/discard clarification cards, or edit quantities directly in the bill.
+- **Explicit financial confirmation policy:** Voice commands (including `"bill bana do"` / `"चलो बिल बना दो"`) only stop active listening and open the Checkout Review dialog (`PREPARE_CHECKOUT`). Finalizing an invoice requires explicit UI confirmation (or confirmed `POST /checkout` with `quoteFingerprint`, `requestKey`, and `confirmed: true` + `fundsReceived: true` for cash/digital).
+
+### Browser microphone & continuous listening
+
+- **Recommended browsers:** Desktop Google Chrome or Microsoft Edge over `http://localhost:3000` (or `https://`). Browser vendor speech recognition (`window.SpeechRecognition` / `webkitSpeechRecognition`) requires browser permission granted explicitly when clicking `Start listening` (no mic access occurs on initial page load).
+- **Language modes & controls:** Switch between `Hinglish` (`hi-IN`), `हिन्दी` (`hi-IN`), and `English` (`en-IN`), test microphone RMS/dBFS levels in `Microphone setup & signal check`, toggle `Essential` / `Voice` / `Silent` feedback (`speechSynthesis`), and interrupt spoken feedback immediately with `Stop speaking`.
+- **Text & manual fallback:** If the browser lacks Web Speech API support, mic permission is denied, or ambient shop noise degrades recognition, billing remains 100% operational via `Type a command`, `Edit & resend`, and `Add item`.
+
+### Optional Local Faster Whisper sidecar
+
+Verbl works completely without Python or Whisper. For offline local speech decoding without browser vendor STT, run the optional FastAPI sidecar in [speech-service](speech-service/README.md):
+
+- **Model & runtime (`speech-service/server.py`):** Uses `faster-whisper` (`Systran/faster-whisper-medium` by default when `VERBL_WHISPER_MODEL=medium` or `auto`) on CUDA (`int8_float16`, ~1.1 GiB VRAM) when a CUDA GPU is available, or CPU (`int8`, slower real-time latency) automatically.
+- **Finalized chunk transcription vs browser interim streaming:** `Browser Speech` streams live interim hypotheses while you speak before committing the final utterance. `Local Whisper` uses a fixed-hysteresis client VAD capturing 16 kHz mono PCM16 WAV utterances (`340 ms` pre-roll) and sends each finalized utterance once to `POST /api/v1/speech/transcribe` (proxied to `VERBL_ASR_ENDPOINT`, e.g., `http://127.0.0.1:8001`). Audio stays in memory per request (5 MB / 30 s / 20 s inference bounds) and is never saved to disk.
+- **Hardware / Docker note:** Default `docker compose up --build -d --wait` starts only the Next.js container. An optional Compose `speech` profile (`VERBL_WHISPER_MODEL=small` for lighter CPU containers) exists in [docker-compose.yml](docker-compose.yml), while local GPU execution runs directly via Python 3.11 + CUDA + `VERBL_ASR_ENDPOINT=http://127.0.0.1:8001`.
+
+### Known voice & speech limitations
+
+- Automated Playwright E2E tests simulate browser Web Speech API events and API responses; real acoustic recognition depends on microphone placement, shop noise, browser vendor cloud STT availability, or local Faster Whisper `medium` accuracy.
+- While phonetic and contextual recovery fixes common Hindi/Whisper distortions (`"समा"`, `"सो"`, `"साथ"`, `"पहुने"`, `"निकाओ"`, `"बेल बनादो"`), noisy or ambiguous utterances are never silently guessed into wrong items or totals—Verbl asks a focused clarification or prompts `Edit & resend`.
 
 ## Catalogue and database
 
@@ -104,54 +131,41 @@ For a cash review, post `{"expectedVersion":1,"settlementKind":"CASH"}` to the c
 
 Retry a lost response with the original key and body. A repeated cart command returns its original outcomes with the current snapshot. Repeated financial requests return the original invoice, payment or movement. Changed requests require fresh IDs. Errors use `{"error":{"code":"…","message":"…"}}` with 400 for malformed JSON or path IDs, 404 for missing resources, 409 for state or retry conflicts, 422 for invalid inputs, 503 for an unavailable database and a sanitized 500 for unexpected failures.
 
-M3 implements the shared deterministic language understanding pipeline (`src/intelligence/`) and `/commands` endpoint. Browser microphone capture, speech recognition, speech synthesis, and the full counter UI are deferred to M4.
+M4 shares this single deterministic language pipeline (`src/intelligence/`) across both typed commands and voice transcripts (`source: "text"` or `"voice"`), adding contextual dialogue memory, mathematical transformations, phonetic transcript recovery, and interactive clarification.
 
-## Contextual language engine (M3)
+## Contextual language engine (M3–M4)
 
 The pure TypeScript pipeline (`normalizer` → `numbers` & `units` → `parser` → `catalogue-matcher` → `context-resolver` → `feedback`) runs deterministically without external LLMs or secret keys, and executes only through `cartService.executeLanguage` inside store-scoped SQLite transactions (`BEGIN IMMEDIATE` with per-clause savepoints).
 
 ### Supported capabilities
 
-- **Languages & scripts:** English, Hindi (Devanagari script and digits `०`–`९`), and Hinglish (Latin transliteration).
-- **Numbers & fractions:** Cardinals (`ek`/`one`/`एक` through `sau`/`hundred`, including `chaudah`, `atthais`, `pachaas`), exact decimal strings (`0.75`, `2.5`), and documented fractions (`paav`/`quarter`/`पाव` = ¼, `adha`/`half`/`आधा` = ½, `pauna`/`three quarters`/`पौना` = ¾, `sava`/`one and a quarter`/`सवा` = 1¼, `dedh`/`one and a half`/`डेढ़` = 1½, `dhai`/`two and a half`/`ढाई` = 2½).
+- **Languages & scripts:** English, Hindi (Devanagari script and digits `०`–`९`), and Hinglish (Latin transliteration), including ASR phonetic recovery (`normalizer` + `transcript-repair` + `phonetic-recovery`).
+- **Numbers, fractions & mathematical adjustments:** Cardinals (`ek`/`one`/`एक` through `sau`/`hundred`, compound forms like `साढ़े सात सौ` / `सवा आठ सौ` / `पौने आठ सौ`), exact decimal strings (`0.75`, `2.5`), fractions (`paav`/`पाव` = ¼, `adha`/`आधा` = ½, `pauna`/`पौना` = ¾, `sava`/`सवा` = 1¼, `dedh`/`डेढ़` = 1½, `dhai`/`ढाई` = 2½), and relative item transforms (`"काजू कतली का आधा कर दो"`, `"दुगनी कर दो"`, `"25 प्रतिशत और डाल दो"`).
 - **Units & qualifiers:** `COUNT` (`piece`, `packet`, `box`, `nag`, `पीस`, `पैकेट`), `MASS` (`g`, `kg`, `ग्राम`, `किलो`), `VOLUME` (`mL`, `L`, `मिली`, `लीटर`), and `LENGTH` (`cm`, `m`, `सेमी`, `मीटर`). Price-point variant selectors (`das wale`, `pachaas wala`, `₹20`) are separated from purchase quantities so `"do Good Day pachaas wale"` bills 2 packets of the ₹50 variant rather than 50 packets.
-- **Intents:** `ADD_ITEM`, `SET_QUANTITY` (including negated corrections such as `"Maggi teen nahi chaar kar do"`), `INCREMENT_QUANTITY` (`"do samose aur daal do"` and unique-line `"do aur daal do"`), `REMOVE_ITEM` (`"oil hatao"`), `UNDO` (`"undo"`, `"pichla hatao"`), `RESOLVE_VARIANT` (`"pachaas wala"`), `DISCARD_PENDING` (`"discard pending"`), and `PREPARE_CHECKOUT` (`"bill banao"`, `"bill bana do"` — opens review only, never commits a sale).
-- **Catalogue matching & safety:** Store-scoped precedence (`SKU` → exact normalized label/alias → product family + qualifier → `Fuse.js` fuzzy candidates capped at 3 requiring explicit confirmation → `UNKNOWN_PRODUCT`). Ambiguous or unknown clauses persist in `pending_clarifications` and block checkout until resolved or discarded. Diagnostics record minimal metadata in `voice_events` without storing raw audio or full transcripts.
+- **Intents & multi-turn memory:** `ADD_ITEM`, `SET_QUANTITY` (including negated self-corrections like `"Maggi teen nahi chaar kar do"`), `INCREMENT_QUANTITY` (`"do samose aur daal do"` and contextual pronoun `"इसके दो और डाल दो"`), `DECREMENT_QUANTITY` (`"पौने आठ सौ ग्राम काजू कतली निकाल दो"`), `REMOVE_ITEM` (`"oil hatao"`), `UNDO` (`"undo"`, `"pichla hatao"`), slot-filling clarifications (`RESOLVE_VARIANT`, missing-product/quantity follow-ups, `confirm_pending`, `DISCARD_PENDING`), and `PREPARE_CHECKOUT` (`"bill bana do"`, `"चलो बिल बना दो"` — opens review only, never commits a sale).
+- **Catalogue matching & safety:** Store-scoped precedence (`SKU` → exact normalized label/alias → product family + qualifier → `Fuse.js` + cross-script fuzzy candidates capped at 3 requiring confirmation → `UNKNOWN_PRODUCT`). Ambiguous, repeated, or low-confidence ASR clauses persist in `pending_clarifications` and block checkout until confirmed or discarded. Diagnostics record minimal metadata in `voice_events` without storing raw audio or full transcripts.
 
 ### Verified command examples
 
 | Profile | Command example | Authoritative outcome |
 | --- | --- | --- |
 | `sweets` | `"750 gram kaju katli, adha kilo motichoor laddu aur chhe samose"` | Adds S01 (750 g), S02 (500 g), S03 (6 pieces); total `104000` paise (`₹1,040.00`) |
-| `sweets` | `"samose chaar kar do"` → `"pichla hatao"` → `"bill bana do"` | Updates S03 to 4 (`₹1,010.00`), undoes back to `₹1,040.00`, marks ready for checkout review without creating an invoice |
-| `sweets` | `"७५० ग्राम काजू कतली"` / `"आधा किलो मोतीचूर लड्डू"` | Devanagari digits and Hindi script resolve to S01 (750 g) and S02 (500 g) |
+| `sweets` | `"पौने आठ सौ ग्राम काजू कतली निकाल दो"` (with 2,075 g in cart) | Removes `775 g`, leaving `1,300 g` Kaju Katli cleanly without false missing-item error |
+| `sweets` | `"samose chaar kar do"` → `"pichla hatao"` → `"bill bana do"` | Updates S03 to 4 (`₹1,010.00`), undoes back to `₹1,040.00`, opens Checkout Review without creating an invoice |
+| `sweets` | `"आधा किलो और डाल दो"` → `"काजू कतली"` | Preserves `500 g` slot across turns and adds `500 g` Kaju Katli once clarified |
 | `grocery` | `"do Good Day"` → `"pachaas wala"` | Persists `AMBIGUOUS_SKU` across G01/G02/G03 (`₹0`), then resolves to 2 × `Good Day ₹50` (`10000` paise) |
 | `grocery` | `"do kilo chawal aur teen Maggi chaudah wale"` → `"Maggi teen nahi chaar kar do"` | Adds G06 (2000 g) + G04 (3 packets), validates prior qty 3 and sets G04 to 4 (`39600` paise / `₹396.00`) |
 
 ### Known limitations & unsupported patterns
 
-- **Unsupported compound Hindi numbers:** Expressions combining a modifier with another cardinal (such as `"sawa teen"` or `"pauna do"`) are explicitly rejected (`UNSUPPORTED_NUMBER`) rather than guessed.
+- **Unsupported compound numbers:** Ambiguous modifier combinations such as standalone `"sawa teen"` / `"pauna do"` or mixed `"पौने 750"` are explicitly flagged (`UNSUPPORTED_NUMBER` or pending confirmation) rather than guessed.
 - **No spoken price overrides:** Spoken prices on known items (`"two samose at zero rupees"`) are rejected (`PRICE_OVERRIDE_NOT_ALLOWED`); unknown items with spoken prices remain pending (`UNKNOWN_PRODUCT`) without inventing rates.
-- **Bounded deterministic grammar:** Arbitrary free-form conversation, standalone payment-confirmation phrases (`"pay the bill using cash"`), negations (`"do not add two samose"`), inputs over 500 characters, and inputs with more than 12 clauses are rejected.
-- **No live microphone STT/TTS yet:** Browser speech capture and synthesis are deferred to M4.
+- **Bounded deterministic grammar:** Arbitrary free-form conversation (`NO_ACTION`, non-mutating), standalone payment-confirmation phrases (`"pay the bill using cash"`), negations (`"do not add two samose"`), inputs over 500 characters, and inputs with more than 12 clauses are safely rejected.
 
-### Reproduce the M3 verification & measured latency
+### M4 automated verification & historical baselines
 
-Use an isolated Compose project and alternate loopback port with Node 22:
-
-```powershell
-$env:VERBL_PORT = "39470"
-docker compose -p verbl-m3-verify up --build -d --wait
-$cid = (docker ps -q --no-trunc --filter "label=com.docker.compose.project=verbl-m3-verify" --filter "label=com.docker.compose.service=app").Trim()
-node scripts/verify-intelligence.mts exercise verbl-m3-verify
-docker compose -p verbl-m3-verify up -d --force-recreate --wait
-node scripts/verify-intelligence.mts verify verbl-m3-verify $cid
-docker compose -p verbl-m3-verify down -v
-```
-
-- **Automated suite (M3 checkpoint):** `150/150` Vitest tests passed (`11` files: `82` M0–M2 baseline + `7` pure NLP unit tests + `57` command integration tests + `4` edge-case integration tests), `4/4` Playwright tests passed, `typecheck`, `lint` (`--max-warnings=0`), and `next build` passed.
-- **Pure parser + matcher latency (Node `22.23.5`, in-process, 1,000 runs across 10 representative commands after JIT warm-up):** `p50 = 0.009 ms`, `p95 = 0.211 ms`, `max = 1.475 ms`.
-- **Docker HTTP `/commands` end-to-end latency (`scripts/verify-intelligence.mts`, 10 exercise requests against `node:22.23.5-bookworm-slim`):** `p50 = 9.419 ms`, `p95 = 67.356 ms` (post-recreation verification request: `17.926 ms`). These numbers measure server-side NLP and SQLite execution only, excluding future browser STT/TTS latency.
+- **M4 automated suite (Vitest + Playwright + Next.js):** `227/227` Vitest tests passed (`22` test files covering commerce, database, voice session/capture, pure NLP, and command/dialogue integration), `20/20` Playwright tests passed (`foundation.spec.ts` + `counter.spec.ts` across desktop & mobile), `npm run typecheck`, `npm run lint` (`--max-warnings=0`), `npm run build`, and `docker compose config --quiet` passed on Node `22.23.5`.
+- **M3 reference measurements (Node `22.23.5`):** Pure parser + matcher latency (1,000 runs across 10 commands after warm-up): `p50 = 0.009 ms`, `p95 = 0.211 ms`, `max = 1.475 ms`; Docker HTTP `/commands` end-to-end (`scripts/verify-intelligence.mts`): `p50 = 9.419 ms`, `p95 = 67.356 ms`.
 
 ### Reproduce the production sale checks
 
@@ -176,8 +190,8 @@ docker compose -p verbl-m2-example stop
 | Public GitHub project | [Tawanode/verbl on GitHub](https://github.com/Tawanode/verbl) is public. |
 | Docker setup file named `docker-compose.yml` | The repository uses this single Compose file. |
 | Application port published through Compose | The default mapping is `127.0.0.1:3000:3000`. The server listens on `0.0.0.0:3000` inside the container. |
-| Exposed port opens the actual application | The root URL displays the Verbl initialization screen. |
-| Main screen opens without secret API keys | M2 starts without secret credentials or an external database. |
+| Exposed port opens the actual application | The root URL opens the Verbl Live Counter workspace. |
+| Main screen opens without secret API keys | The default Compose service starts without secret credentials, `.env` files, or Python/Whisper dependencies. |
 | Include `.env.example` when environment variables are used | It contains only the optional `VERBL_PORT=3000` default. |
 | Startup without an `.env` file | Compose uses built-in defaults for zero-file startup. |
 | Approximately 300 or more lines of original code written during the hackathon | M2 alone adds at least 1,740 original application source lines under the count below. |

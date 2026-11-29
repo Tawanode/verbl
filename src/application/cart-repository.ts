@@ -43,6 +43,7 @@ export interface CartRepository {
   finishReceipt(commandId: string, version: number, outcomes: Outcome[]): void;
   diagnostic(command: ReceiptInput, outcomes: Outcome[], elapsedMs: number): void;
   latestChange(): { id: string; before: HistoryState } | undefined;
+  recentFocusVariantId?(): string | null;
   markUndone(id: string): void;
   audit(
     commandId: string,

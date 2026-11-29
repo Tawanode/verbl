@@ -30,7 +30,11 @@ export type LanguageStep =
   | Exclude<CartAction, { kind: "CANCEL_CART" }>
   | { kind: "PREPARE_CHECKOUT" }
   | { kind: "REJECT"; intent: string; reasonCode: string };
-export type LanguageClause = (cart: CartSnapshot, previous: readonly Outcome[]) => LanguageStep;
+export type LanguageClause = (
+  cart: CartSnapshot,
+  previous: readonly Outcome[],
+  focusVariantId?: string | null,
+) => LanguageStep;
 interface TranscriptCommand extends ReceiptInput {
   source: "voice" | "text";
   text: string;
@@ -164,6 +168,24 @@ function editVariant(
   }
   if (!quantity) throw new CommerceError(422, "INVALID_QUANTITY", "Specify the quantity to apply.");
   const normalized = normalizeQuantity(variant.dimension, quantity, variant.displayUnit);
+  if (intent === "DECREMENT_QUANTITY" && line) {
+    const remaining = line.qty_base - normalized;
+    if (remaining < 0) {
+      throw new CommerceError(
+        409,
+        "INSUFFICIENT_CART_QUANTITY",
+        `Only ${line.qty_base} ${variant.displayUnit} in cart; cannot remove ${normalized} ${variant.displayUnit}.`,
+      );
+    }
+    if (remaining === 0) {
+      repo.removeLine(line.id);
+      return;
+    }
+    checkAvailable(variant, remaining);
+    lineTotal(remaining, variant.rateMinor, variant.priceBasisQty);
+    repo.putLine(line.id, variant.variant_id, remaining);
+    return;
+  }
   const qtyBase = intent === "SET_QUANTITY" ? normalized : (line?.qty_base ?? 0) + normalized;
   checkAvailable(variant, qtyBase);
   lineTotal(qtyBase, variant.rateMinor, variant.priceBasisQty);
@@ -188,6 +210,7 @@ function apply(
     case "ADD_ITEM":
     case "SET_QUANTITY":
     case "INCREMENT_QUANTITY":
+    case "DECREMENT_QUANTITY":
     case "REMOVE_ITEM": {
       const variant =
         action.kind === "ADD_ITEM"
@@ -271,12 +294,57 @@ function apply(
           "STALE_CANDIDATE",
           "The candidate changed. Re-enter the item for review.",
         );
+      const targetLine = cart.items.find((item) => item.variant_id === variant.variant_id);
+      const effectiveIntent =
+        proposal.intent === "INCREMENT_QUANTITY" && !targetLine
+          ? "ADD_ITEM"
+          : proposal.intent;
+      let resolvedQuantity: Quantity | undefined = action.quantity ?? proposal.quantity;
+      if (!action.quantity && proposal.scaleMultiplier) {
+        if (!targetLine) throw new CommerceError(404, "LINE_NOT_FOUND", "Cart line not found.");
+        const scaledNum = targetLine.qty_base * proposal.scaleMultiplier.numerator;
+        if (scaledNum <= 0 || scaledNum % proposal.scaleMultiplier.denominator !== 0) {
+          throw new CommerceError(422, "INVALID_QUANTITY", "Scaled quantity is not a valid whole base unit.");
+        }
+        const baseUnit =
+          variant.dimension === "MASS"
+            ? "g"
+            : variant.dimension === "VOLUME"
+              ? "mL"
+              : variant.dimension === "LENGTH"
+                ? "cm"
+                : variant.displayUnit;
+        resolvedQuantity = {
+          numerator: scaledNum,
+          denominator: proposal.scaleMultiplier.denominator,
+          unit: baseUnit,
+        };
+      } else if (!action.quantity && proposal.percentageDelta) {
+        if (!targetLine) throw new CommerceError(404, "LINE_NOT_FOUND", "Cart line not found.");
+        const deltaNum = targetLine.qty_base * proposal.percentageDelta.numerator;
+        if (deltaNum <= 0 || deltaNum % proposal.percentageDelta.denominator !== 0) {
+          throw new CommerceError(422, "INVALID_QUANTITY", "Scaled percentage quantity is not a valid whole base unit.");
+        }
+        const baseUnit =
+          variant.dimension === "MASS"
+            ? "g"
+            : variant.dimension === "VOLUME"
+              ? "mL"
+              : variant.dimension === "LENGTH"
+                ? "cm"
+                : variant.displayUnit;
+        resolvedQuantity = {
+          numerator: deltaNum / proposal.percentageDelta.denominator,
+          denominator: 1,
+          unit: baseUnit,
+        };
+      }
       editVariant(
         repo,
         cart,
-        proposal.intent,
+        effectiveIntent,
         variant,
-        action.quantity ?? proposal.quantity,
+        resolvedQuantity,
         proposal.oldQuantity,
       );
       repo.pendingStatus(pending.id, "RESOLVED");
@@ -398,8 +466,9 @@ export function carts(persistence: CartPersistence) {
           throw new CommerceError(422, "INVALID_CLAUSES", "Use one to twelve clauses per command.");
         const outcomes: Outcome[] = [];
         let auditKind: string | undefined;
+        let focusVariantId: string | null = repo.recentFocusVariantId?.() ?? null;
         for (const [clauseIndex, resolve] of clauses.entries()) {
-          const step = resolve(cart, outcomes);
+          const step = resolve(cart, outcomes, focusVariantId);
           const intent = step.kind === "REJECT" ? step.intent : step.kind;
           const outcome: Outcome = { clauseIndex, intent, status: "rejected", affectedVariantIds: [] };
           if (step.kind === "UNDO" && clauses.length > 1)
@@ -420,6 +489,12 @@ export function carts(persistence: CartPersistence) {
               );
               cart = result.cart;
               outcomes.push(result.outcome);
+              if (result.outcome.status === "applied" && result.outcome.affectedVariantIds.length === 1) {
+                const candidateFocus = result.outcome.affectedVariantIds[0];
+                focusVariantId = cart.items.some((i) => i.variant_id === candidateFocus)
+                  ? candidateFocus
+                  : null;
+              }
               auditKind = clauses.length === 1 ? step.kind : "GROUP";
             }
           } catch (error) {

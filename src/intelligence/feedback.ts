@@ -1,20 +1,25 @@
 import type { CartSnapshot } from "../application/cart";
-import type { Outcome } from "../application/cart-contracts";
+import { storedProposal, type Outcome } from "../application/cart-contracts";
 import type { CatalogueEntry } from "../application/repositories";
 import { formatMoney } from "../domain/commerce";
 
 const REASON_MESSAGES: Record<string, string> = {
   UNKNOWN_PRODUCT: "Product was not found in this store catalogue.",
   AMBIGUOUS_SKU: "Multiple product variants matched. Please choose one.",
-  AMBIGUOUS_TARGET: "Multiple items matched. Please specify which item.",
+  AMBIGUOUS_TARGET: "Which item would you like to change?",
   FUZZY_MATCH: "Please confirm the suggested product match.",
   INVALID_UNIT: "Unit is missing or incompatible with this product.",
   INVALID_QUANTITY: "Quantity is missing or not valid for this item.",
   UNSUPPORTED_NUMBER: "Number expression is not supported; specify an exact value.",
+  UNCERTAIN_NUMBER: "Please confirm the exact quantity.",
+  MISSING_PRODUCT: "Which product should this quantity be applied to?",
+  MISSING_QUANTITY: "How much would you like?",
   INSUFFICIENT_STOCK: "Requested quantity exceeds available stock.",
   INACTIVE_VARIANT: "Selected product variant is inactive.",
-  LINE_NOT_FOUND: "That item is not in the active cart.",
+  LINE_NOT_FOUND: "Which item would you like to change? That item is not in the cart.",
   QUANTITY_MISMATCH: "The previous quantity did not match the cart line.",
+  INSUFFICIENT_CART_QUANTITY: "Requested removal exceeds the quantity currently in the cart.",
+  MISSING_DECREMENT_QUANTITY: "How much would you like to remove?",
   NO_MATCHING_VARIANT: "No variant matched the requested qualifier.",
   PRICE_OVERRIDE_NOT_ALLOWED: "Spoken prices cannot override catalogue rates.",
   PENDING_CLARIFICATIONS: "Resolve or discard pending items before checkout.",
@@ -23,6 +28,32 @@ const REASON_MESSAGES: Record<string, string> = {
   DEPENDENT_CLAUSE: "Earlier item could not be resolved; clarify it first.",
   EMPTY_CART: "Add at least one item before preparing checkout.",
 };
+
+function formatQty(qtyBase: number, displayUnit: string, dimension?: string): string {
+  if (dimension === "MASS") {
+    return qtyBase === 1 ? "1 gram" : `${qtyBase} grams`;
+  }
+  if (dimension === "VOLUME") {
+    return `${qtyBase} mL`;
+  }
+  if (dimension === "LENGTH") {
+    return `${qtyBase} cm`;
+  }
+  switch (displayUnit) {
+    case "g":
+      return qtyBase === 1 ? "1 gram" : `${qtyBase} grams`;
+    case "mL":
+      return `${qtyBase} mL`;
+    case "cm":
+      return `${qtyBase} cm`;
+    case "packet":
+      return qtyBase === 1 ? "1 packet" : `${qtyBase} packets`;
+    case "box":
+      return qtyBase === 1 ? "1 box" : `${qtyBase} boxes`;
+    default:
+      return `${qtyBase}`;
+  }
+}
 
 function formatTotal(cart: CartSnapshot, locale: string): string {
   if (cart.totalMinor === null) return "unavailable";
@@ -33,11 +64,46 @@ function candidateQuestion(
   pending: CartSnapshot["pending"][number],
   catalogueById: Map<string, CatalogueEntry>,
 ): string {
+  const parsed = storedProposal.safeParse(pending.proposal);
+  if (parsed.success) {
+    const p = parsed.data;
+    if (p.missingSlot === "NUMBER_CONFIRM" && p.repairOptions && p.repairOptions.length > 0) {
+      return p.repairOptions.map((o) => o.label).join(" या ") + "?";
+    }
+    if (p.missingSlot === "PRODUCT") {
+      const q = p.quantity;
+      const qtyStr =
+        q && "value" in q
+          ? `${q.value} ${q.unit}`
+          : q
+            ? `${q.numerator === 1 && q.denominator === 2 && q.unit === "kg" ? "आधा किलो" : `${q.numerator}/${q.denominator} ${q.unit}`}`
+            : "";
+      return qtyStr ? `किसमें ${qtyStr} और डालूँ?` : "किस आइटम में जोड़ूँ?";
+    }
+    if (p.missingSlot === "QUANTITY") {
+      const label = pending.candidateIds[0]
+        ? (catalogueById.get(pending.candidateIds[0])?.label ?? p.phrase)
+        : p.phrase;
+      return `कितनी ${label}?`;
+    }
+    if (p.missingSlot === "TARGET") {
+      const entry = pending.candidateIds[0] ? catalogueById.get(pending.candidateIds[0]) : undefined;
+      if (entry && pending.candidateIds.length === 1) {
+        const hasDev = /[\u0900-\u097F]/u.test(p.phrase);
+        const devAlias = entry.aliases.find((a) => /[\u0900-\u097F]/u.test(a.alias))?.alias;
+        const name = (hasDev && devAlias) ? devAlias : entry.label;
+        if (p.scaleMultiplier?.numerator === 1 && p.scaleMultiplier.denominator === 2) {
+          return `${name} का आधा कर दूँ?`;
+        }
+        return `${name} की बात कर रहे हैं?`;
+      }
+    }
+  }
   const labels = pending.candidateIds
     .map((id) => catalogueById.get(id)?.label)
     .filter((label): label is string => Boolean(label));
   if (labels.length >= 2) {
-    return `Clarify: ${labels.join(", ")}?`;
+    return `${labels.join(", ")}?`;
   }
   if (labels.length === 1) {
     return `Confirm ${labels[0]}?`;
@@ -45,16 +111,36 @@ function candidateQuestion(
   return "Unknown product added to pending review.";
 }
 
+function formatHindiQty(qtyBase: number, displayUnit: string, dimension?: string): string {
+  if (dimension === "MASS" || displayUnit === "g") {
+    return `${qtyBase} ग्राम`;
+  }
+  if (dimension === "VOLUME" || displayUnit === "mL") {
+    return `${qtyBase} मिली`;
+  }
+  if (dimension === "LENGTH" || displayUnit === "cm") {
+    return `${qtyBase} सेमी`;
+  }
+  if (displayUnit === "packet") {
+    return `${qtyBase} पैकेट`;
+  }
+  if (displayUnit === "box") {
+    return `${qtyBase} बॉक्स`;
+  }
+  return `${qtyBase}`;
+}
+
 export function formatCommandFeedback(
   outcomes: readonly Outcome[],
   cart: CartSnapshot,
   catalogue: readonly CatalogueEntry[],
   locale = "en-IN",
+  preCart?: CartSnapshot,
 ): string {
   const catalogueById = new Map(catalogue.map((entry) => [entry.variantId, entry]));
 
   if (outcomes.length === 1 && outcomes[0].intent === "PREPARE_CHECKOUT" && outcomes[0].status === "applied") {
-    return `Ready for checkout review. Total ${formatTotal(cart, locale)}.`;
+    return `Your bill is ready for review — आपका बिल तैयार है। Total ${formatTotal(cart, locale)}.`;
   }
 
   const applied = outcomes.filter((o) => o.status === "applied");
@@ -69,15 +155,73 @@ export function formatCommandFeedback(
     } else if (applied.every((o) => o.intent === "DISCARD_PENDING")) {
       parts.push(`Discarded pending item. Total ${formatTotal(cart, locale)}.`);
     } else if (applied.every((o) => o.intent === "REMOVE_ITEM")) {
-      parts.push(`Removed item. Total ${formatTotal(cart, locale)}.`);
+      const removedVariant = applied[0].affectedVariantIds[0];
+      const label = removedVariant ? (catalogueById.get(removedVariant)?.label ?? "item") : "item";
+      parts.push(`Removed ${label}. Total ${formatTotal(cart, locale)}.`);
+    } else if (
+      applied.length === 1 &&
+      applied[0].intent === "DECREMENT_QUANTITY" &&
+      applied[0].affectedVariantIds.length === 1 &&
+      preCart &&
+      preCart.version !== cart.version
+    ) {
+      const vid = applied[0].affectedVariantIds[0];
+      const preLine = preCart.items.find((l) => l.variant_id === vid);
+      const postLine = cart.items.find((l) => l.variant_id === vid);
+      const label = catalogueById.get(vid)?.label ?? vid;
+      const unit = preLine?.displayUnit ?? postLine?.displayUnit ?? "piece";
+      const dim = preLine?.dimension ?? postLine?.dimension;
+      if (preLine && postLine) {
+        const delta = preLine.qty_base - postLine.qty_base;
+        if (delta > 0) {
+          parts.push(
+            `Removed ${formatQty(delta, unit, dim)} ${label}. ${formatQty(postLine.qty_base, unit, dim)} remaining. Total ${formatTotal(cart, locale)}.`,
+          );
+        } else {
+          parts.push(`Updated ${label} to ${formatQty(postLine.qty_base, unit, dim)}. Total ${formatTotal(cart, locale)}.`);
+        }
+      } else {
+        parts.push(`Removed ${label}. Total ${formatTotal(cart, locale)}.`);
+      }
+    } else if (
+      applied.length === 1 &&
+      (applied[0].intent === "INCREMENT_QUANTITY" || applied[0].intent === "SET_QUANTITY") &&
+      applied[0].affectedVariantIds.length === 1 &&
+      preCart &&
+      preCart.version !== cart.version
+    ) {
+      const vid = applied[0].affectedVariantIds[0];
+      const preLine = preCart.items.find((l) => l.variant_id === vid);
+      const postLine = cart.items.find((l) => l.variant_id === vid);
+      const label = catalogueById.get(vid)?.label ?? vid;
+      const unit = postLine?.displayUnit ?? preLine?.displayUnit ?? "piece";
+      const dim = postLine?.dimension ?? preLine?.dimension;
+      if (applied[0].intent === "INCREMENT_QUANTITY" && preLine && postLine && postLine.qty_base > preLine.qty_base) {
+        const delta = postLine.qty_base - preLine.qty_base;
+        parts.push(`Added ${formatQty(delta, unit, dim)} more ${label}. Total ${formatTotal(cart, locale)}.`);
+      } else if (postLine) {
+        parts.push(`${label} अब ${formatHindiQty(postLine.qty_base, unit, dim)} है। Total ${formatTotal(cart, locale)}.`);
+      } else {
+        parts.push(`Updated ${label}. Total ${formatTotal(cart, locale)}.`);
+      }
     } else {
-      const names = [...new Set(
-        applied.flatMap((o) =>
-          o.affectedVariantIds.map((id) => catalogueById.get(id)?.label ?? id),
-        ),
-      )];
-      const label = names.length > 0 ? names.join(", ") : `${applied.length} item(s)`;
-      parts.push(`Updated ${label}. Total ${formatTotal(cart, locale)}.`);
+      const uniqueVids = [...new Set(applied.flatMap((o) => o.affectedVariantIds))];
+      if (uniqueVids.length === 1) {
+        const vid = uniqueVids[0];
+        const postLine = cart.items.find((l) => l.variant_id === vid);
+        const label = catalogueById.get(vid)?.label ?? vid;
+        if (postLine) {
+          parts.push(
+            `${label} अब ${formatHindiQty(postLine.qty_base, postLine.displayUnit, postLine.dimension)} है। Total ${formatTotal(cart, locale)}.`,
+          );
+        } else {
+          parts.push(`Updated ${label}. Total ${formatTotal(cart, locale)}.`);
+        }
+      } else {
+        const names = uniqueVids.map((id) => catalogueById.get(id)?.label ?? id);
+        const label = names.length > 0 ? names.join(", ") : `${applied.length} item(s)`;
+        parts.push(`Updated ${label}. Total ${formatTotal(cart, locale)}.`);
+      }
     }
   }
 

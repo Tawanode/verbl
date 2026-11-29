@@ -140,6 +140,25 @@ function scoped(db: Database.Database, store: string, cart: string): CartReposit
         .get(store, cart);
       return row && { id: row.id, before: historyState.parse(JSON.parse(row.before_json)) };
     },
+    recentFocusVariantId() {
+      const row = db
+        .prepare<[string, string], { before_json: string; after_json: string }>(
+          `
+        SELECT before_json, after_json FROM cart_actions
+        WHERE store_id=? AND cart_id=? AND undone_at IS NULL
+        AND action_type NOT IN ('UNDO','CANCEL_CART')
+        ORDER BY sequence DESC LIMIT 1`,
+        )
+        .get(store, cart);
+      if (!row) return null;
+      const before = historyState.parse(JSON.parse(row.before_json));
+      const after = historyState.parse(JSON.parse(row.after_json));
+      const beforeQty = new Map(before.lines.map((l) => [l.variant_id, l.qty_base]));
+      const changedOrAdded = after.lines.filter(
+        (l) => beforeQty.get(l.variant_id) !== l.qty_base,
+      );
+      return changedOrAdded.length === 1 ? changedOrAdded[0].variant_id : null;
+    },
     markUndone(id) {
       db.prepare("UPDATE cart_actions SET undone_at=? WHERE store_id=? AND cart_id=? AND id=?").run(
         now,

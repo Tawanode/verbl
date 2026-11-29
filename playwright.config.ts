@@ -5,10 +5,31 @@ const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: "./tests/e2e",
+  workers: 1,
   use: { baseURL, trace: "retain-on-failure" },
   projects: [
-    { name: "desktop", use: { viewport: { width: 1440, height: 900 } } },
-    { name: "mobile", use: { viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true } },
+    {
+      name: "desktop-foundation",
+      testMatch: /foundation\.spec\.ts/,
+      use: { viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: "mobile",
+      testMatch: /foundation\.spec\.ts/,
+      use: { viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true },
+    },
+    {
+      name: "desktop",
+      testMatch: /counter\.spec\.ts/,
+      dependencies: ["desktop-foundation", "mobile"],
+      use: { viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: "mobile-counter",
+      testMatch: /counter\.spec\.ts/,
+      dependencies: ["desktop"],
+      use: { viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true },
+    },
   ],
   webServer: {
     env: { DATABASE_PATH: ":memory:" },

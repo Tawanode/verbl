@@ -177,3 +177,54 @@ it("completes full sweet-shop voice-to-checkout flow using quote and explicit co
   expect(cRes.status).toBe(200);
   expect(snap("sweets").status).toBe("CHECKED_OUT");
 });
+
+it("applies all 750g Kaju Katli Hindi/Hinglish/English variants cleanly without clarification", async () => {
+  const expressions = [
+    "साढ़े सात सौ ग्राम काजू कतली",
+    "Sadhe saat sau gram kaju katli",
+    "सात सौ पचास ग्राम काजू कतली",
+    "Saat sau pachas gram kaju katli",
+    "पौना किलो काजू कतली",
+    "750 ग्राम काजू कतली",
+    "750 gram kaju katli",
+    "Seven hundred fifty grams Kaju Katli",
+    "0.75 kg kaju katli",
+  ];
+
+  for (const expr of expressions) {
+    const added = await say("sweets", expr);
+    expect(added.outcomes[0], expr).toMatchObject({ intent: "ADD_ITEM", status: "applied" });
+    expect(added.cart.pending, expr).toEqual([]);
+    expect(added.cart.totalMinor, expr).toBe(75000);
+    await say("sweets", "undo");
+  }
+});
+
+it("handles Hindi compositional fractions, leading corrections, and short contextual replies cleanly", async () => {
+  const s1 = await say("sweets", "आधा किलो मोतीचूर लड्डू और छह समोसे");
+  expect(s1.outcomes.every((o) => o.status === "applied")).toBe(true);
+  expect(s1.cart.totalMinor).toBe(29000);
+
+  const s2 = await say("sweets", "नहीं, समोसे चार कर दो");
+  expect(s2.outcomes[0]).toMatchObject({ intent: "SET_QUANTITY", status: "applied" });
+  expect(s2.cart.totalMinor).toBe(26000);
+
+  const s3 = await say("sweets", "दो समोसे और डाल दो");
+  expect(s3.outcomes[0]).toMatchObject({ intent: "INCREMENT_QUANTITY", status: "applied" });
+  expect(s3.cart.totalMinor).toBe(29000);
+
+  for (const reply of ["pachas wala", "pacchas wala", "पचास वाला", "fifty", "the fifty one"]) {
+    const asked = await say("grocery", "do Good Day");
+    expect(asked.cart.pending).toHaveLength(1);
+    const resolved = await say("grocery", reply);
+    expect(resolved.outcomes[0], reply).toMatchObject({ intent: "RESOLVE_VARIANT", status: "applied" });
+    expect(resolved.cart.pending).toEqual([]);
+    expect(resolved.cart.totalMinor).toBe(10000);
+    await say("grocery", "undo");
+    await say("grocery", "undo");
+  }
+
+  const milkJalebi = await say("grocery", "दो लीटर दूध");
+  expect(milkJalebi.outcomes[0]).toMatchObject({ intent: "ADD_ITEM", status: "applied" });
+  expect(milkJalebi.cart.totalMinor).toBe(12000);
+});
