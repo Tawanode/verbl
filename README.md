@@ -1,8 +1,8 @@
 # Verbl
 
-**Words into action.** Verbl is a multilingual voice-first commerce operating system for merchant-operated counters. The **M4 Live Counter** prototype pairs the deterministic commerce engine and store-scoped SQLite persistence (`sweets` and `grocery`) with an interactive billing workspace (`/`), continuous voice capture (Browser Web Speech API and an optional Local Faster Whisper `medium` sidecar), contextual dialogue memory, and explicit human-confirmed checkout without mandatory API keys or external AI services.
+**Words into action.** Verbl is a multilingual voice-first commerce operating system for merchant-operated counters. The **M5 Business Management System** pairs the M4 Live Counter (`/`) and deterministic SQLite commerce engine (`sweets` and `grocery`) with five database-backed management workspaces (`/overview`, `/inventory`, `/customers`, `/transactions`, and `/settings`), continuous voice capture (Browser Web Speech API and an optional Local Faster Whisper `medium` sidecar), and explicit human-confirmed checkout without mandatory API keys or external AI services.
 
-> **M4 prototype scope:** Verbl runs out of the box via `docker compose up --build -d --wait` with zero `.env` files, API keys, Python packages, or Whisper weights using browser speech recognition (`SpeechRecognition` in desktop Chrome/Edge), direct text commands, and manual item entry. Spoken voice commands can prepare checkout review (`PREPARE_CHECKOUT`), but invoice creation, cash/digital fund acknowledgement, credit assignment, stock adjustments, and repayments always require explicit operator confirmation in the UI or confirmed API calls.
+> **M5 prototype scope:** Verbl runs out of the box via `docker compose up --build -d --wait` with zero `.env` files, API keys, Python packages, or Whisper weights using browser speech recognition (`SpeechRecognition` in desktop Chrome/Edge), direct text commands, and manual item entry. Spoken voice commands can prepare checkout review (`PREPARE_CHECKOUT`), but invoice creation, cash/digital fund acknowledgement, credit assignment, stock adjustments, and repayments always require explicit operator confirmation in the UI or confirmed API calls.
 
 ## Run locally with Docker
 
@@ -162,9 +162,10 @@ The pure TypeScript pipeline (`normalizer` → `numbers` & `units` → `parser` 
 - **No spoken price overrides:** Spoken prices on known items (`"two samose at zero rupees"`) are rejected (`PRICE_OVERRIDE_NOT_ALLOWED`); unknown items with spoken prices remain pending (`UNKNOWN_PRODUCT`) without inventing rates.
 - **Bounded deterministic grammar:** Arbitrary free-form conversation (`NO_ACTION`, non-mutating), standalone payment-confirmation phrases (`"pay the bill using cash"`), negations (`"do not add two samose"`), inputs over 500 characters, and inputs with more than 12 clauses are safely rejected.
 
-### M4 automated verification & historical baselines
+### M5 automated verification & historical baselines
 
-- **M4 automated suite (Vitest + Playwright + Next.js):** `227/227` Vitest tests passed (`22` test files covering commerce, database, voice session/capture, pure NLP, and command/dialogue integration), `20/20` Playwright tests passed (`foundation.spec.ts` + `counter.spec.ts` across desktop & mobile), `npm run typecheck`, `npm run lint` (`--max-warnings=0`), `npm run build`, and `docker compose config --quiet` passed on Node `22.23.5`.
+- **M5 automated suite (Vitest + Playwright + Next.js):** `231/231` Vitest tests passed (`24` test files covering commerce, database, management aggregations/isolation, voice session/capture, pure NLP, and command/dialogue integration), `28/28` Playwright tests passed (`foundation.spec.ts`, `counter.spec.ts`, and `management.spec.ts` across desktop & mobile), `npm run typecheck`, `npm run lint` (`--max-warnings=0`), `npm run build`, `docker compose config --quiet`, and isolated Docker runtime acceptance passed on Node `22.23.5`.
+- **Remaining limitations:** Live microphone acceptance for the latest M4.4.4 phonetic fixes remains pending human counter testing (`tests/manual/m4-microphone-checklist.md`); store currency/precision remain read-only once financial history exists; and invoice printing relies on `@media print` receipt formatting.
 - **M3 reference measurements (Node `22.23.5`):** Pure parser + matcher latency (1,000 runs across 10 commands after warm-up): `p50 = 0.009 ms`, `p95 = 0.211 ms`, `max = 1.475 ms`; Docker HTTP `/commands` end-to-end (`scripts/verify-intelligence.mts`): `p50 = 9.419 ms`, `p95 = 67.356 ms`.
 
 ### Reproduce the production sale checks

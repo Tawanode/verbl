@@ -4,7 +4,37 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import type { NewCustomer, NewProduct, VariantEdit } from "../../application/catalogue";
 import { CommerceError, validateBasis } from "../../domain/commerce";
-import { customers, inventory_movements, products, product_variants as variants } from "./schema";
+import { customers, inventory_movements, product_aliases, products, product_variants as variants } from "./schema";
+
+function syncAliases(
+  db: Database.Database,
+  store: string,
+  variantId: string,
+  rawAliases: string[],
+  replaceExisting: boolean,
+  now: number,
+) {
+  if (replaceExisting) {
+    db.prepare("DELETE FROM product_aliases WHERE store_id=? AND variant_id=?").run(store, variantId);
+  }
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO product_aliases
+     (id, store_id, variant_id, alias, normalized_alias, locale, source, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'MERCHANT_CONFIRMED', ?)`,
+  );
+  const seen = new Set<string>();
+  for (const raw of rawAliases) {
+    const clean = raw.trim();
+    if (!clean) continue;
+    const normalized = clean.normalize("NFKC").toLowerCase();
+    const locale = /[\u0900-\u097f]/u.test(clean) ? "hi-IN" : "en-IN";
+    const key = `${normalized}::${locale}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    insert.run(randomUUID(), store, variantId, clean, normalized, locale, now);
+  }
+  void product_aliases;
+}
 
 export function catalogueService(db: Database.Database) {
   const orm = drizzle(db);
@@ -59,6 +89,7 @@ export function catalogueService(db: Database.Database) {
               store_id: store,
               name: input.productName,
               normalized_name: input.productName.normalize("NFKC").toLowerCase(),
+              category: input.category ?? null,
               active: 1,
               created_at: now,
               updated_at: now,
@@ -78,6 +109,13 @@ export function catalogueService(db: Database.Database) {
               "PRODUCT_NOT_FOUND",
               "Active product family not found in this store.",
             );
+          if (input.category !== undefined) {
+            orm
+              .update(products)
+              .set({ category: input.category, updated_at: now })
+              .where(and(eq(products.store_id, store), eq(products.id, productId)))
+              .run();
+          }
         }
         const variantId = randomUUID();
         orm
@@ -116,6 +154,9 @@ export function catalogueService(db: Database.Database) {
             })
             .run();
         }
+        if (input.aliases && input.aliases.length > 0) {
+          syncAliases(db, store, variantId, input.aliases, false, now);
+        }
         return { productId, variantId, revision: 1, stockQty: input.openingQty };
       });
     },
@@ -136,7 +177,20 @@ export function catalogueService(db: Database.Database) {
           input.displayUnit ?? row.display_unit,
           input.priceBasisQty ?? row.price_basis_qty,
         );
+        const now = Date.now();
         const revision = row.revision + 1;
+        if (input.productName !== undefined || input.category !== undefined) {
+          orm
+            .update(products)
+            .set({
+              name: input.productName,
+              normalized_name: input.productName?.normalize("NFKC").toLowerCase(),
+              category: input.category,
+              updated_at: now,
+            })
+            .where(and(eq(products.store_id, store), eq(products.id, row.product_id)))
+            .run();
+        }
         orm
           .update(variants)
           .set({
@@ -149,12 +203,16 @@ export function catalogueService(db: Database.Database) {
             display_unit: input.displayUnit,
             price_basis_qty: input.priceBasisQty,
             rate_minor: input.rateMinor,
+            low_stock_qty: input.lowStockQty,
             active: input.active === undefined ? undefined : Number(input.active),
             revision,
-            updated_at: Date.now(),
+            updated_at: now,
           })
           .where(scoped)
           .run();
+        if (input.aliases !== undefined) {
+          syncAliases(db, store, id, input.aliases, true, now);
+        }
         return { productId: row.product_id, variantId: id, revision, stockQty: row.stock_qty };
       });
     },

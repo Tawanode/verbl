@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import {
   Activity,
@@ -22,21 +24,25 @@ interface AppShellProps {
   activeStore: Store | null;
   activeStoreId: string;
   switchingStore: boolean;
+  pageTitle?: string;
+  pageSubtitle?: string;
   cartId?: string;
   cartVersion?: number;
   health: HealthResponse | null;
-  languageMode: VoiceLanguageMode;
+  languageMode?: VoiceLanguageMode;
   onSelectStore: (storeId: string) => void;
-  onChangeLanguageMode: (mode: VoiceLanguageMode) => void;
+  onChangeLanguageMode?: (mode: VoiceLanguageMode) => void;
+  headerActions?: ReactNode;
   children: ReactNode;
 }
 
-const DEFERRED_NAV = [
-  { label: "Overview", icon: BarChart3 },
-  { label: "Inventory", icon: Package },
-  { label: "Customers & Books", icon: BookOpen },
-  { label: "Transactions", icon: Receipt },
-  { label: "Settings", icon: Settings },
+const PRIMARY_NAV = [
+  { href: "/", label: "Live Counter", icon: Mic },
+  { href: "/overview", label: "Overview", icon: BarChart3 },
+  { href: "/inventory", label: "Inventory", icon: Package },
+  { href: "/customers", label: "Customers & Books", icon: BookOpen },
+  { href: "/transactions", label: "Transactions", icon: Receipt },
+  { href: "/settings", label: "Settings", icon: Settings },
 ] as const;
 
 export function AppShell({
@@ -44,14 +50,18 @@ export function AppShell({
   activeStore,
   activeStoreId,
   switchingStore,
+  pageTitle = "Live Counter",
+  pageSubtitle,
   cartId,
   cartVersion,
   health,
-  languageMode,
+  languageMode = "hinglish",
   onSelectStore,
   onChangeLanguageMode,
+  headerActions,
   children,
 }: AppShellProps) {
+  const pathname = usePathname();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const sidebarContent = (
@@ -105,33 +115,27 @@ export function AppShell({
         </div>
 
         <nav aria-label="Primary" className="space-y-1">
-          <a
-            href="#live-counter"
-            aria-current="page"
-            onClick={() => setMobileNavOpen(false)}
-            className="flex min-h-11 items-center gap-3 rounded-control bg-[#1E241E] px-3 text-sm font-semibold text-surface"
-          >
-            <Mic className="h-4 w-4 text-primary" aria-hidden="true" />
-            <span>Live Counter</span>
-          </a>
-
-          {DEFERRED_NAV.map((item) => {
+          {PRIMARY_NAV.map((item) => {
             const Icon = item.icon;
+            const active = pathname === item.href;
             return (
-              <div
-                key={item.label}
-                aria-disabled="true"
-                title={`${item.label} is scheduled for M5`}
-                className="flex min-h-11 items-center justify-between rounded-control px-3 text-sm text-[#8F998F]"
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                onClick={() => setMobileNavOpen(false)}
+                className={`flex min-h-11 items-center gap-3 rounded-control px-3 text-sm transition-colors ${
+                  active
+                    ? "bg-[#1E241E] font-semibold text-surface"
+                    : "font-medium text-[#D2DAD2] hover:bg-[#191E19] hover:text-surface"
+                }`}
               >
-                <span className="flex items-center gap-3">
-                  <Icon className="h-4 w-4" aria-hidden="true" />
-                  <span>{item.label}</span>
-                </span>
-                <span className="rounded bg-[#1E241E] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[#B1BBB1]">
-                  M5
-                </span>
-              </div>
+                <Icon
+                  className={`h-4 w-4 ${active ? "text-primary" : "text-[#9AA69A]"}`}
+                  aria-hidden="true"
+                />
+                <span>{item.label}</span>
+              </Link>
             );
           })}
         </nav>
@@ -196,7 +200,7 @@ export function AppShell({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-semibold tracking-tight text-foreground sm:text-lg">
-                  Live Counter
+                  {pageTitle}
                 </h2>
                 {activeStore && (
                   <span className="inline-flex items-center rounded-control border border-border bg-surface-muted px-2 py-0.5 text-xs font-medium text-foreground">
@@ -204,45 +208,52 @@ export function AppShell({
                   </span>
                 )}
               </div>
-              {cartId && (
-                <p className="truncate text-xs text-muted-foreground">
-                  Cart <span className="font-mono">{cartId}</span>
-                  {cartVersion !== undefined ? ` · v${cartVersion}` : ""}
-                </p>
+              {pageSubtitle ? (
+                <p className="truncate text-xs text-muted-foreground">{pageSubtitle}</p>
+              ) : (
+                cartId && (
+                  <p className="truncate text-xs text-muted-foreground">
+                    Cart <span className="font-mono">{cartId}</span>
+                    {cartVersion !== undefined ? ` · v${cartVersion}` : ""}
+                  </p>
+                )
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div
-              role="group"
-              aria-label="Speech recognition language"
-              className="inline-flex rounded-control border border-border bg-surface-muted p-0.5"
-            >
-              {[
-                { id: "hi" as const, label: "हिन्दी" },
-                { id: "hinglish" as const, label: "Hinglish" },
-                { id: "en" as const, label: "English" },
-              ].map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => onChangeLanguageMode(opt.id)}
-                  aria-pressed={languageMode === opt.id}
-                  className={`min-h-9 rounded-[6px] px-2.5 text-xs font-medium transition-colors ${
-                    languageMode === opt.id
-                      ? "bg-surface text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {headerActions}
+            {onChangeLanguageMode && (
+              <div
+                role="group"
+                aria-label="Speech recognition language"
+                className="inline-flex rounded-control border border-border bg-surface-muted p-0.5"
+              >
+                {[
+                  { id: "hi" as const, label: "हिन्दी" },
+                  { id: "hinglish" as const, label: "Hinglish" },
+                  { id: "en" as const, label: "English" },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onChangeLanguageMode(opt.id)}
+                    aria-pressed={languageMode === opt.id}
+                    className={`min-h-9 rounded-[6px] px-2.5 text-xs font-medium transition-colors ${
+                      languageMode === opt.id
+                        ? "bg-surface text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </header>
 
-        <main id="live-counter" className="min-w-0 flex-1">
+        <main id="main-workspace" className="min-w-0 flex-1">
           {children}
         </main>
       </div>

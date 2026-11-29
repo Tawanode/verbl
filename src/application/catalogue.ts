@@ -23,15 +23,19 @@ const variantFields = {
   priceBasisQty: quantity.positive(),
   rateMinor: z.number().int().min(0).max(MAX_MONEY),
 };
+const category = z.string().trim().min(1).max(64).nullable();
+const aliases = z.array(z.string().trim().min(1).max(128)).max(24);
 export const createProductRequest = z
   .strictObject({
     productName: name.optional(),
     productId: idSchema.optional(),
+    category: category.default(null),
     ...variantFields,
     barcode: variantFields.barcode.default(null),
     attributes: variantFields.attributes.default({}),
     openingQty: quantity.default(0),
     lowStockQty: quantity.default(0),
+    aliases: aliases.optional(),
   })
   .refine(
     (value) => Boolean(value.productName) !== Boolean(value.productId),
@@ -39,7 +43,13 @@ export const createProductRequest = z
   );
 
 export const editVariantRequest = z
-  .strictObject(variantFields)
+  .strictObject({
+    ...variantFields,
+    productName: name,
+    category,
+    lowStockQty: quantity,
+    aliases,
+  })
   .partial()
   .extend({
     expectedRevision: z.number().int().positive(),

@@ -16,6 +16,12 @@ import { SwitchableSpeechProvider, type AsrProviderKind } from "@/voice/switchab
 import { buildWhisperCataloguePrompt } from "@/voice/whisper-context";
 import type { FeedbackMode, SpeechLocale, VoiceLanguageMode } from "@/voice/types";
 import {
+  getStoredActiveStoreId,
+  getStoredVoicePreferences,
+  setStoredActiveStoreId,
+  setStoredVoicePreferences,
+} from "@/features/shared/preferences";
+import {
   ApiClientError,
   counterApi,
   type CommandApiResponse,
@@ -372,6 +378,9 @@ export function useCounterWorkspace() {
     });
 
     controllerRef.current = controller;
+    const savedPrefs = getStoredVoicePreferences();
+    controller.setLanguageMode(savedPrefs.languageMode);
+    controller.setFeedbackMode(savedPrefs.feedbackMode);
     let active = true;
     void Promise.resolve().then(() => {
       if (!active) return;
@@ -380,7 +389,12 @@ export function useCounterWorkspace() {
       void fetch("/api/v1/speech/transcribe", { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
         .then((data: SpeechServiceInfo | null) => {
-          if (active) setSpeechService(data);
+          if (!active) return;
+          setSpeechService(data);
+          if (data?.available && savedPrefs.asrMode === "whisper") {
+            speech.setMode("whisper");
+            setAsrMode("whisper");
+          }
         })
         .catch(() => undefined);
     });
@@ -460,6 +474,7 @@ export function useCounterWorkspace() {
       if (contextRef.current.epoch !== epoch) return;
 
       contextRef.current = { storeId, cartId: activeCart.id, epoch };
+      setStoredActiveStoreId(storeId);
       catalogueRef.current = storeCatalogue;
       cartRef.current = activeCart;
       setActiveStoreId(storeId);
@@ -497,7 +512,11 @@ export function useCounterWorkspace() {
         if (!active) return;
         setHealth(healthData);
         setStores(storeList);
-        const preferred = storeList.find((s) => s.id === "sweets") ?? storeList[0];
+        const savedStoreId = getStoredActiveStoreId();
+        const preferred =
+          (savedStoreId ? storeList.find((s) => s.id === savedStoreId) : undefined) ??
+          storeList.find((s) => s.id === "sweets") ??
+          storeList[0];
         if (preferred) {
           await loadStoreWorkspace(preferred.id);
         } else {
@@ -671,6 +690,7 @@ export function useCounterWorkspace() {
       controllerRef.current?.stop();
       speechProviderRef.current?.setMode(mode);
       setAsrMode(mode);
+      setStoredVoicePreferences({ asrMode: mode });
       if (controllerRef.current) setVoiceSnapshot(controllerRef.current.getSnapshot());
     },
     audioSignal,
@@ -685,8 +705,14 @@ export function useCounterWorkspace() {
       }
     },
     stopListening: () => controllerRef.current?.stop(),
-    setLanguageMode: (mode: VoiceLanguageMode) => controllerRef.current?.setLanguageMode(mode),
-    setFeedbackMode: (mode: FeedbackMode) => controllerRef.current?.setFeedbackMode(mode),
+    setLanguageMode: (mode: VoiceLanguageMode) => {
+      controllerRef.current?.setLanguageMode(mode);
+      setStoredVoicePreferences({ languageMode: mode });
+    },
+    setFeedbackMode: (mode: FeedbackMode) => {
+      controllerRef.current?.setFeedbackMode(mode);
+      setStoredVoicePreferences({ feedbackMode: mode });
+    },
     interruptFeedback: () => controllerRef.current?.interruptFeedback(),
     pickConflictAlternative: (text: string) => controllerRef.current?.pickConflictAlternative(text),
     refreshAudioCapabilities: () => audioMonitorRef.current?.refreshCapabilities(),

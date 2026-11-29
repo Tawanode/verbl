@@ -30,6 +30,18 @@ export default defineConfig({
       dependencies: ["desktop"],
       use: { viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true },
     },
+    {
+      name: "desktop-management",
+      testMatch: /management\.spec\.ts/,
+      dependencies: ["mobile-counter"],
+      use: { viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: "mobile-management",
+      testMatch: /management\.spec\.ts/,
+      dependencies: ["desktop-management"],
+      use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+    },
   ],
   webServer: {
     env: { DATABASE_PATH: ":memory:" },
