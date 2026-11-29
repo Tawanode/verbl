@@ -3,7 +3,7 @@ import { CommerceError } from "../domain/commerce";
 import { cartService } from "../infrastructure/db/cart-service";
 import { repository } from "../infrastructure/db/repository";
 import { selectBestTranscriptAlternative } from "./alternatives";
-import type { CommandRequest } from "./contracts";
+import type { CommandClientAction, CommandRequest } from "./contracts";
 import { resolveClauseToStep } from "./context-resolver";
 import { formatCommandFeedback } from "./feedback";
 import { getDefaultSemanticProvider } from "./semantic-provider";
@@ -64,18 +64,65 @@ export function executeVoiceOrTextCommand(
     throw new CommerceError(422, "INVALID_CLAUSES", "Use one to twelve clauses per command.");
   }
 
+  const printClause = interpretation.clauses.find((c) => c.kind === "PRINT_INVOICE");
+  let latestStoreInvoice: { id: string; invoiceNumber: string } | null = null;
+  if (printClause?.kind === "PRINT_INVOICE" && printClause.target === "last") {
+    latestStoreInvoice =
+      db
+        .prepare<[string], { id: string; invoiceNumber: string }>(
+          "SELECT id, invoice_number AS invoiceNumber FROM invoices WHERE store_id=? ORDER BY issued_at DESC, id DESC LIMIT 1",
+        )
+        .get(storeId) ?? null;
+  }
+
   const steps = interpretation.clauses.map(
     (clause) => (
       cart: Parameters<typeof resolveClauseToStep>[2],
       previous: Parameters<typeof resolveClauseToStep>[3],
       focusVariantId?: string | null,
-    ) => resolveClauseToStep(clause, catalogue, cart, previous, focusVariantId),
+    ) => {
+      if (
+        clause.kind === "PRINT_INVOICE" &&
+        clause.target === "last" &&
+        cart.items.length === 0 &&
+        cart.pending.length === 0
+      ) {
+        if (!latestStoreInvoice) {
+          return { kind: "REJECT" as const, intent: "PRINT_INVOICE", reasonCode: "NO_COMMITTED_INVOICE" };
+        }
+        return { kind: "PRINT_INVOICE" as const };
+      }
+      return resolveClauseToStep(clause, catalogue, cart, previous, focusVariantId);
+    },
   );
 
   const result = service.executeLanguage(storeId, cartId, body, steps, startedAt);
+
+  let clientAction: CommandClientAction | undefined;
+  if (
+    result.outcomes.some((o) => o.intent === "PRINT_INVOICE" && o.status === "applied") &&
+    latestStoreInvoice
+  ) {
+    clientAction = {
+      kind: "PRINT_INVOICE",
+      invoiceId: latestStoreInvoice.id,
+      invoiceNumber: latestStoreInvoice.invoiceNumber,
+    };
+  } else if (result.outcomes.some((o) => o.intent === "START_NEW_BILL" && o.status === "applied")) {
+    clientAction = { kind: "START_NEW_BILL" };
+  } else if (
+    result.outcomes.some((o) => o.intent === "START_NEW_BILL" && o.reasonCode === "NON_EMPTY_DRAFT")
+  ) {
+    clientAction = { kind: "PROMPT_NEW_BILL" };
+  }
+
   return {
     ...result,
-    feedback: formatCommandFeedback(result.outcomes, result.cart, catalogue, storeLocale, preCart),
+    clientAction,
+    feedback: formatCommandFeedback(result.outcomes, result.cart, catalogue, storeLocale, preCart, {
+      clauses: interpretation.clauses,
+      clientAction,
+    }),
     diagnostics: {
       originalTranscript: body.text,
       normalizedTranscript: interpretation.normalizedText,

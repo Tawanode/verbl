@@ -7,8 +7,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export const POST = mutation(
-  z.strictObject({}),
-  (db, { storeId }: StorePath) => cartService(db).create(storeId),
+  z.strictObject({ playground: z.boolean().optional() }),
+  (db, { storeId }: StorePath, body) => cartService(db).create(storeId, body),
   201,
   true,
 );

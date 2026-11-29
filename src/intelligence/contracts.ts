@@ -158,9 +158,34 @@ export type ParsedClause =
       raw: string;
     }
   | {
+      kind: "QUERY_CART";
+      clauseIndex: number;
+      raw: string;
+      queryType: "total" | "item_count" | "item_quantity";
+      phrase?: string;
+      selector?: TargetSelector;
+      contextualRef?: ContextualRefKind;
+    }
+  | {
+      kind: "PRINT_INVOICE";
+      clauseIndex: number;
+      raw: string;
+      target: "current" | "last";
+    }
+  | {
+      kind: "START_NEW_BILL";
+      clauseIndex: number;
+      raw: string;
+    }
+  | {
       kind: "REJECT";
       clauseIndex: number;
       raw: string;
       intent: string;
       reasonCode: string;
     };
+
+export type CommandClientAction =
+  | { kind: "PRINT_INVOICE"; invoiceId: string; invoiceNumber: string }
+  | { kind: "START_NEW_BILL" }
+  | { kind: "PROMPT_NEW_BILL" };

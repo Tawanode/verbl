@@ -31,6 +31,9 @@ function evaluateClause(
     case "UNDO":
     case "PREPARE_CHECKOUT":
     case "DISCARD_PENDING":
+    case "QUERY_CART":
+    case "PRINT_INVOICE":
+    case "START_NEW_BILL":
       return { score: 3, fingerprint: clause.kind };
 
     case "RESOLVE_VARIANT": {

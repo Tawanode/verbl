@@ -1,8 +1,8 @@
 # Verbl
 
-**Words into action.** Verbl is a multilingual voice-first commerce operating system for merchant-operated counters. The **M5 Business Management System** pairs the M4 Live Counter (`/`) and deterministic SQLite commerce engine (`sweets` and `grocery`) with five database-backed management workspaces (`/overview`, `/inventory`, `/customers`, `/transactions`, and `/settings`), continuous voice capture (Browser Web Speech API and an optional Local Faster Whisper `medium` sidecar), and explicit human-confirmed checkout without mandatory API keys or external AI services.
+**Words into action.** Verbl is a multilingual voice-first commerce operating system for merchant-operated counters. The **M6 Round 2 Prototype** pairs the Live Counter (`/`) and deterministic SQLite commerce engine (`sweets` and `grocery`) with five database-backed management workspaces (`/overview`, `/inventory`, `/customers`, `/transactions`, and `/settings`) plus an interactive **Judge Guide & Text Playground** (`/guide`), continuous voice capture (Browser Web Speech API and an optional Local Faster Whisper `medium` sidecar), and explicit human-confirmed checkout without mandatory API keys or external AI services.
 
-> **M5 prototype scope:** Verbl runs out of the box via `docker compose up --build -d --wait` with zero `.env` files, API keys, Python packages, or Whisper weights using browser speech recognition (`SpeechRecognition` in desktop Chrome/Edge), direct text commands, and manual item entry. Spoken voice commands can prepare checkout review (`PREPARE_CHECKOUT`), but invoice creation, cash/digital fund acknowledgement, credit assignment, stock adjustments, and repayments always require explicit operator confirmation in the UI or confirmed API calls.
+> **M6 prototype scope:** Verbl runs out of the box via `docker compose up --build -d --wait` with zero `.env` files, API keys, Python packages, or Whisper weights using browser speech recognition (`SpeechRecognition` in desktop Chrome/Edge), direct text commands, and manual item entry. Spoken voice commands can prepare checkout review (`PREPARE_CHECKOUT`), query the active cart (`QUERY_CART`), undo uncommitted draft changes (`UNDO`), trigger receipt printing (`PRINT_INVOICE`) on committed bills, and start a new bill (`START_NEW_BILL`), while invoice creation, cash/digital fund acknowledgement, credit assignment, stock adjustments, and repayments always require explicit operator confirmation in the UI or confirmed API calls.
 
 ## Run locally with Docker
 
@@ -71,8 +71,20 @@ Verbl works completely without Python or Whisper. For offline local speech decod
 
 ### Known voice & speech limitations
 
-- Automated Playwright E2E tests simulate browser Web Speech API events and API responses; real acoustic recognition depends on microphone placement, shop noise, browser vendor cloud STT availability, or local Faster Whisper `medium` accuracy.
+- Automated Playwright E2E tests simulate browser Web Speech API events (`__VERBL_TEST_SPEECH_PROVIDER__`) and API responses; real acoustic recognition depends on physical microphone hardware, shop noise, browser vendor cloud STT availability, or local Faster Whisper `medium` accuracy.
+- `Local Whisper` uses finalized-chunk VAD transcription (`POST /api/v1/speech/transcribe`) rather than live interim streaming.
+- Browser receipt printing relies on `window.print()`, which requires interactive confirmation in the browser's print dialog and may be blocked in automated or restricted browser contexts.
 - While phonetic and contextual recovery fixes common Hindi/Whisper distortions (`"समा"`, `"सो"`, `"साथ"`, `"पहुने"`, `"निकाओ"`, `"बेल बनादो"`), noisy or ambiguous utterances are never silently guessed into wrong items or totals—Verbl asks a focused clarification or prompts `Edit & resend`.
+
+## M6 Conversational Billing & Judge Guide
+
+- **Seven application routes:** `/` (`Live Counter`), `/overview`, `/inventory`, `/customers`, `/transactions`, `/settings`, and `/guide` (`Judge Guide & Text Playground`).
+- **Completed conversational billing commands:**
+  - **Cart queries (`QUERY_CART`):** Read-only total (`"कितने पैसे हुए?"`, `"total कितना हुआ?"`), item count (`"बिल में कितने आइटम हैं?"`), and item quantity (`"बिल में कितनी काजू कतली है?"`, `"काजू कतली कितनी है?"`) without mutating cart state or version.
+  - **Natural bilingual Undo (`UNDO`):** Reverses only uncommitted draft `cart_actions` (`"undo the last action"`, `"पिछला काम वापस कर दो"`, `"जो अभी किया उसे वापस करो"`, `"last action undo करो"`). Committed invoices remain immutable.
+  - **Print & New Bill (`PRINT_INVOICE`, `START_NEW_BILL`):** Rejects printing uncommitted drafts (`UNCOMMITTED_BILL`), prompts before discarding non-empty drafts (`NON_EMPTY_DRAFT`), and supports post-checkout `Resume voice`, `Print receipt`, and `Start new bill` on `InvoiceDialog`.
+- **Judge Guide (`/guide`):** Provides Scenarios A–F with live seeded catalogue rates and an isolated `playground-` cart (never mutating active Live Counter drafts) for testing typed `/commands` without simulating microphone recognition.
+- **Verified M6 baseline:** 234 Vitest tests (25 files), 32 Playwright E2E tests (desktop & mobile), 266 total automated tests passed; TypeScript (`tsc --noEmit`), ESLint (`--max-warnings=0`), `next build`, `docker compose config --quiet`, and isolated Docker production runtime acceptance (`VBL-000001` persistence across `--force-recreate`) all passed with zero database schema migrations.
 
 ## Catalogue and database
 

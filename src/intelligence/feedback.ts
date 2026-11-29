@@ -1,6 +1,7 @@
 import type { CartSnapshot } from "../application/cart";
 import { storedProposal, type Outcome } from "../application/cart-contracts";
 import type { CatalogueEntry } from "../application/repositories";
+import type { CommandClientAction, ParsedClause } from "./contracts";
 import { formatMoney } from "../domain/commerce";
 
 const REASON_MESSAGES: Record<string, string> = {
@@ -27,6 +28,9 @@ const REASON_MESSAGES: Record<string, string> = {
   UNSUPPORTED_CLAUSE: "This instruction is outside supported billing commands.",
   DEPENDENT_CLAUSE: "Earlier item could not be resolved; clarify it first.",
   EMPTY_CART: "Add at least one item before preparing checkout.",
+  UNCOMMITTED_BILL: "Complete checkout and payment confirmation before printing this bill.",
+  NO_COMMITTED_INVOICE: "No committed invoice found in this store to print yet.",
+  NON_EMPTY_DRAFT: "Current bill already has items. Retain it or confirm starting a new bill.",
 };
 
 function formatQty(qtyBase: number, displayUnit: string, dimension?: string): string {
@@ -136,6 +140,10 @@ export function formatCommandFeedback(
   catalogue: readonly CatalogueEntry[],
   locale = "en-IN",
   preCart?: CartSnapshot,
+  extra?: {
+    clauses?: readonly ParsedClause[];
+    clientAction?: CommandClientAction;
+  },
 ): string {
   const catalogueById = new Map(catalogue.map((entry) => [entry.variantId, entry]));
 
@@ -151,7 +159,51 @@ export function formatCommandFeedback(
 
   if (applied.length > 0) {
     if (applied.every((o) => o.intent === "UNDO")) {
-      parts.push(`Undid last change. Total ${formatTotal(cart, locale)}.`);
+      parts.push(`पिछला बदलाव वापस कर दिया। Undid last change. Total ${formatTotal(cart, locale)}.`);
+    } else if (applied.every((o) => o.intent === "PRINT_INVOICE")) {
+      const invNum = extra?.clientAction?.kind === "PRINT_INVOICE" ? extra.clientAction.invoiceNumber : null;
+      parts.push(invNum ? `Invoice ${invNum} ready to print.` : "Invoice ready to print.");
+    } else if (applied.every((o) => o.intent === "START_NEW_BILL")) {
+      parts.push("नया बिल शुरू कर दिया है। Started a new bill.");
+    } else if (applied.every((o) => o.intent === "QUERY_CART")) {
+      const queryOut = applied[0];
+      const clause = extra?.clauses?.find((c) => c.clauseIndex === queryOut.clauseIndex);
+      if (clause?.kind === "QUERY_CART" && clause.queryType === "item_count") {
+        parts.push(
+          cart.items.length === 0
+            ? `बिल खाली है। Total ${formatTotal(cart, locale)}.`
+            : `बिल में ${cart.items.length} अलग-अलग आइटम हैं। कुल ${formatTotal(cart, locale)}।`,
+        );
+      } else if (clause?.kind === "QUERY_CART" && clause.queryType === "item_quantity") {
+        if (queryOut.affectedVariantIds.length === 0) {
+          parts.push("बिल में वह आइटम नहीं है। That item is not in the cart.");
+        } else if (queryOut.affectedVariantIds.length === 1) {
+          const line = cart.items.find((l) => l.variant_id === queryOut.affectedVariantIds[0]);
+          const label = catalogueById.get(queryOut.affectedVariantIds[0])?.label ?? "Item";
+          parts.push(
+            line
+              ? `बिल में ${label} ${formatHindiQty(line.qty_base, line.displayUnit, line.dimension)} है।`
+              : "बिल में वह आइटम नहीं है।",
+          );
+        } else {
+          const summaries = queryOut.affectedVariantIds
+            .map((vid) => {
+              const line = cart.items.find((l) => l.variant_id === vid);
+              const label = catalogueById.get(vid)?.label ?? vid;
+              return line ? `${label}: ${formatHindiQty(line.qty_base, line.displayUnit, line.dimension)}` : null;
+            })
+            .filter(Boolean);
+          parts.push(summaries.join(", ") + "।");
+        }
+      } else {
+        parts.push(
+          cart.pending.length > 0
+            ? `Confirmed subtotal ${formatTotal(cart, locale)} (${cart.pending.length} pending confirmation).`
+            : cart.items.length === 0
+              ? `बिल खाली है। Total ${formatTotal(cart, locale)}.`
+              : `आपका कुल बिल ${formatTotal(cart, locale)} है।`,
+        );
+      }
     } else if (applied.every((o) => o.intent === "DISCARD_PENDING")) {
       parts.push(`Discarded pending item. Total ${formatTotal(cart, locale)}.`);
     } else if (applied.every((o) => o.intent === "REMOVE_ITEM")) {

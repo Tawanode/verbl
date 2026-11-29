@@ -7,6 +7,7 @@ import {
   Activity,
   BarChart3,
   BookOpen,
+  HelpCircle,
   Menu,
   Mic,
   Package,
@@ -43,6 +44,7 @@ const PRIMARY_NAV = [
   { href: "/customers", label: "Customers & Books", icon: BookOpen },
   { href: "/transactions", label: "Transactions", icon: Receipt },
   { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/guide", label: "Judge Guide", icon: HelpCircle },
 ] as const;
 
 export function AppShell({

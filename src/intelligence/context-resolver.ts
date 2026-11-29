@@ -408,6 +408,38 @@ export function resolveClauseToStep(
     case "PREPARE_CHECKOUT":
       return { kind: "PREPARE_CHECKOUT" };
 
+    case "QUERY_CART": {
+      if (clause.queryType !== "item_quantity") {
+        return { kind: "QUERY_CART", queryType: clause.queryType, affectedVariantIds: [] };
+      }
+      const lines = matchCartLines(clause.phrase ?? "", cart, catalogueById, {
+        selector: clause.selector,
+        contextualRef: clause.contextualRef,
+        previous,
+        focusVariantId,
+      });
+      return {
+        kind: "QUERY_CART",
+        queryType: "item_quantity",
+        affectedVariantIds: lines.map((l) => l.variant_id),
+        ...(lines.length === 0 ? { reasonCode: "ITEM_NOT_IN_CART" } : {}),
+      };
+    }
+
+    case "PRINT_INVOICE": {
+      if (cart.items.length > 0 || cart.pending.length > 0 || clause.target === "current") {
+        return { kind: "REJECT", intent: "PRINT_INVOICE", reasonCode: "UNCOMMITTED_BILL" };
+      }
+      return { kind: "PRINT_INVOICE" };
+    }
+
+    case "START_NEW_BILL": {
+      if (cart.items.length > 0 || cart.pending.length > 0) {
+        return { kind: "REJECT", intent: "START_NEW_BILL", reasonCode: "NON_EMPTY_DRAFT" };
+      }
+      return { kind: "START_NEW_BILL" };
+    }
+
     case "DISCARD_PENDING": {
       if (!cart.pending.length) {
         return { kind: "REJECT", intent: "DISCARD_PENDING", reasonCode: "NO_PENDING_CLARIFICATION" };

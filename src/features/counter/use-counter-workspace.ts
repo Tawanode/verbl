@@ -15,6 +15,7 @@ import type { WhisperDiagnostics } from "@/voice/faster-whisper-provider";
 import { SwitchableSpeechProvider, type AsrProviderKind } from "@/voice/switchable-provider";
 import { buildWhisperCataloguePrompt } from "@/voice/whisper-context";
 import type { FeedbackMode, SpeechLocale, VoiceLanguageMode } from "@/voice/types";
+import { getDefaultSemanticProvider } from "@/intelligence/semantic-provider";
 import {
   getStoredActiveStoreId,
   getStoredVoicePreferences,
@@ -80,6 +81,8 @@ export function useCounterWorkspace() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [completedInvoice, setCompletedInvoice] = useState<Invoice | null>(null);
+  const [newBillPromptOpen, setNewBillPromptOpen] = useState(false);
+  const [printStatusMessage, setPrintStatusMessage] = useState<string | null>(null);
 
   const contextRef = useRef<{ storeId: string; cartId: string; epoch: number }>({
     storeId: "",
@@ -88,10 +91,20 @@ export function useCounterWorkspace() {
   });
   const cartRef = useRef<CartSnapshot | null>(null);
   const catalogueRef = useRef<CatalogueEntry[]>([]);
+  const completedInvoiceRef = useRef<Invoice | null>(null);
+  const newBillLockRef = useRef(false);
+  const postActionRef = useRef<{
+    startNewBill: () => Promise<void>;
+    requestPrintInvoice: (inv: Invoice | null) => void;
+  }>({ startNewBill: async () => undefined, requestPrintInvoice: () => undefined });
 
   useEffect(() => {
     cartRef.current = cart;
   }, [cart]);
+
+  useEffect(() => {
+    completedInvoiceRef.current = completedInvoice;
+  }, [completedInvoice]);
 
   useEffect(() => {
     catalogueRef.current = catalogue;
@@ -256,6 +269,56 @@ export function useCounterWorkspace() {
           return { accepted: false };
         }
 
+        const activeInv = completedInvoiceRef.current;
+        if (activeInv) {
+          const interp = getDefaultSemanticProvider().interpret(text, {
+            storeId: captured.storeId,
+            locale,
+            catalogue: catalogueRef.current,
+          });
+          const primaryClause = !("then" in interp) ? interp.clauses[0] : undefined;
+          if (primaryClause?.kind === "PRINT_INVOICE") {
+            const fb = `Invoice ${activeInv.invoiceNumber} ready to print.`;
+            postActionRef.current.requestPrintInvoice(activeInv);
+            setCommandError(null);
+            setLastCommand({ ...entry, status: "completed", feedback: fb });
+            if (!options) controllerRef.current?.speakOutcome(fb, false);
+            return {
+              accepted: true,
+              response: {
+                commandId,
+                cartVersion: liveCart.version,
+                outcomes: [{ clauseIndex: 0, intent: "PRINT_INVOICE", status: "applied", affectedVariantIds: [] }],
+                pendingClarifications: [],
+                cart: liveCart,
+                feedback: fb,
+              },
+            };
+          }
+          if (primaryClause?.kind === "START_NEW_BILL") {
+            const fb = "नया बिल शुरू कर दिया है। Started a new bill.";
+            await postActionRef.current.startNewBill();
+            setCommandError(null);
+            setLastCommand({ ...entry, status: "completed", feedback: fb });
+            if (!options) controllerRef.current?.speakOutcome(fb, false);
+            return {
+              accepted: true,
+              response: {
+                commandId,
+                cartVersion: 0,
+                outcomes: [{ clauseIndex: 0, intent: "START_NEW_BILL", status: "applied", affectedVariantIds: [] }],
+                pendingClarifications: [],
+                cart: liveCart,
+                feedback: fb,
+              },
+            };
+          }
+          const lockedMsg = `Sale ${activeInv.invoiceNumber} is committed and locked. Say 'Print receipt' or 'Start a new bill'.`;
+          setCommandError(lockedMsg);
+          setLastCommand({ ...entry, status: "failed", feedback: lockedMsg });
+          return { accepted: false };
+        }
+
         setBusyAction(true);
         setCommandError(null);
         setLastCommand(entry);
@@ -316,6 +379,20 @@ export function useCounterWorkspace() {
           ) {
             controllerRef.current?.stop();
             setCheckoutOpen(true);
+          } else if (result.clientAction?.kind === "PRINT_INVOICE") {
+            const committed = await counterApi.invoice(
+              captured.storeId,
+              result.clientAction.invoiceId,
+            );
+            if (contextRef.current.storeId === captured.storeId) {
+              completedInvoiceRef.current = committed;
+              setCompletedInvoice(committed);
+              postActionRef.current.requestPrintInvoice(committed);
+            }
+            if (!options) controllerRef.current?.speakOutcome(result.feedback, false);
+          } else if (result.clientAction?.kind === "PROMPT_NEW_BILL") {
+            setNewBillPromptOpen(true);
+            if (!options) controllerRef.current?.speakOutcome(result.feedback, true);
           } else if (!options) {
             controllerRef.current?.speakOutcome(result.feedback, hasAttention);
           }
@@ -466,7 +543,7 @@ export function useCounterWorkspace() {
 
       if (contextRef.current.epoch !== epoch) return;
 
-      const openCart = storeCarts.find((c) => c.status === "OPEN");
+      const openCart = storeCarts.find((c) => c.status === "OPEN" && !c.id.startsWith("playground-"));
       const activeCart = openCart
         ? await counterApi.cart(storeId, openCart.id)
         : await counterApi.createCart(storeId);
@@ -603,17 +680,35 @@ export function useCounterWorkspace() {
     [executeTextOrVoiceCommand, textDraft],
   );
 
+  const requestPrintInvoice = useCallback((inv: Invoice | null) => {
+    if (!inv) return;
+    setPrintStatusMessage(
+      `Print dialog opened for ${inv.invoiceNumber}. Confirm printing in your browser dialog.`,
+    );
+    try {
+      window.print();
+    } catch {
+      setPrintStatusMessage(
+        `Browser print invocation was blocked — click Print receipt for ${inv.invoiceNumber}.`,
+      );
+    }
+  }, []);
+
   const startNewBill = useCallback(async () => {
     const storeId = contextRef.current.storeId;
-    if (!storeId) return;
+    if (!storeId || newBillLockRef.current) return;
+    newBillLockRef.current = true;
     controllerRef.current?.stop();
     setBusyAction(true);
     setCommandError(null);
+    setNewBillPromptOpen(false);
+    setPrintStatusMessage(null);
     try {
       const freshCart = await counterApi.createCart(storeId);
       const epoch = contextRef.current.epoch + 1;
       contextRef.current = { storeId, cartId: freshCart.id, epoch };
       cartRef.current = freshCart;
+      completedInvoiceRef.current = null;
       setCart(freshCart);
       setCompletedInvoice(null);
       setCheckoutOpen(false);
@@ -625,6 +720,7 @@ export function useCounterWorkspace() {
     } catch (err) {
       setCommandError(err instanceof Error ? err.message : "Unable to start a new bill.");
     } finally {
+      newBillLockRef.current = false;
       setBusyAction(false);
     }
   }, []);
@@ -642,6 +738,19 @@ export function useCounterWorkspace() {
       setCatalogue(latestCatalogue);
     }
   }, []);
+
+  const discardAndStartNewBill = useCallback(async () => {
+    const storeId = contextRef.current.storeId;
+    const liveCart = cartRef.current;
+    if (!storeId || !liveCart || newBillLockRef.current) return;
+    setNewBillPromptOpen(false);
+    await runStructuredActions([{ kind: "CANCEL_CART" }], "Current draft cancelled.");
+    await startNewBill();
+  }, [runStructuredActions, startNewBill]);
+
+  useEffect(() => {
+    postActionRef.current = { startNewBill, requestPrintInvoice };
+  }, [startNewBill, requestPrintInvoice]);
 
   const activeStore = useMemo(
     () => stores.find((s) => s.id === activeStoreId) ?? null,
@@ -675,11 +784,23 @@ export function useCounterWorkspace() {
     setManualOpen,
     completedInvoice,
     setCompletedInvoice: async (invoice: Invoice | null) => {
+      completedInvoiceRef.current = invoice;
       setCompletedInvoice(invoice);
+      setPrintStatusMessage(null);
       if (invoice) {
         setCheckoutOpen(false);
         await refreshCustomersAndCatalogue();
       }
+    },
+    newBillPromptOpen,
+    printStatusMessage,
+    requestPrintInvoice: () => requestPrintInvoice(completedInvoiceRef.current),
+    discardAndStartNewBill,
+    keepCurrentBill: () => setNewBillPromptOpen(false),
+    closeInvoicePreview: () => {
+      completedInvoiceRef.current = null;
+      setCompletedInvoice(null);
+      setPrintStatusMessage(null);
     },
     voiceSnapshot,
     asrMode,

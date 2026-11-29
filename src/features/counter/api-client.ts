@@ -2,6 +2,7 @@ import type { CartAction, Outcome, PendingProposal } from "@/application/cart-co
 import type { CartSnapshot } from "@/application/cart";
 import type { Invoice, Review } from "@/application/checkout";
 import type { Cart, CatalogueEntry, Store } from "@/application/repositories";
+import type { CommandClientAction } from "@/intelligence/contracts";
 import type { SpeechLocale } from "@/voice/types";
 
 export interface HealthResponse {
@@ -29,6 +30,7 @@ export interface CommandApiResponse {
   pendingClarifications: CartSnapshot["pending"];
   cart: CartSnapshot;
   feedback: string;
+  clientAction?: CommandClientAction;
   diagnostics?: { originalTranscript: string; normalizedTranscript: string };
 }
 
@@ -105,10 +107,10 @@ export const counterApi = {
     return requestJson<Cart[]>(`/api/v1/stores/${encodeURIComponent(storeId)}/carts`);
   },
 
-  createCart(storeId: string): Promise<CartSnapshot> {
+  createCart(storeId: string, options?: { playground?: boolean }): Promise<CartSnapshot> {
     return requestJson<CartSnapshot>(`/api/v1/stores/${encodeURIComponent(storeId)}/carts`, {
       method: "POST",
-      body: JSON.stringify({}),
+      body: JSON.stringify(options ?? {}),
     });
   },
 

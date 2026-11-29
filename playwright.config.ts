@@ -42,6 +42,18 @@ export default defineConfig({
       dependencies: ["desktop-management"],
       use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
     },
+    {
+      name: "desktop-m6",
+      testMatch: /m6-conversational\.spec\.ts/,
+      dependencies: ["mobile-management"],
+      use: { viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: "mobile-m6",
+      testMatch: /m6-conversational\.spec\.ts/,
+      dependencies: ["desktop-m6"],
+      use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+    },
   ],
   webServer: {
     env: { DATABASE_PATH: ":memory:" },

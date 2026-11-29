@@ -1,14 +1,26 @@
 "use client";
 
-import { CheckCircle2, FilePlus2, Printer } from "lucide-react";
+import { useState } from "react";
+import { CheckCircle2, FilePlus2, Mic, MicOff, Printer, Send, VolumeX, X } from "lucide-react";
 import type { Invoice } from "@/application/checkout";
+import type { VoiceControllerSnapshot } from "@/voice/session-controller";
 import { formatBasisQuantity, formatMinorCurrency, formatRateBasis } from "./format";
+import type { CommandDisplay } from "./use-counter-workspace";
 
 interface InvoiceDialogProps {
   invoice: Invoice | null;
   locale: string;
   busy: boolean;
   onStartNewBill: () => Promise<void>;
+  onPrint?: () => void;
+  printStatusMessage?: string | null;
+  voice?: VoiceControllerSnapshot;
+  lastCommand?: CommandDisplay | null;
+  commandError?: string | null;
+  onToggleListening?: () => void;
+  onInterruptFeedback?: () => void;
+  onPostCheckoutCommand?: (text: string) => Promise<void>;
+  onClose?: () => void;
 }
 
 export function InvoiceDialog({
@@ -16,7 +28,17 @@ export function InvoiceDialog({
   locale,
   busy,
   onStartNewBill,
+  onPrint,
+  printStatusMessage,
+  voice,
+  lastCommand,
+  commandError,
+  onToggleListening,
+  onInterruptFeedback,
+  onPostCheckoutCommand,
+  onClose,
 }: InvoiceDialogProps) {
+  const [postText, setPostText] = useState("");
   if (!invoice) return null;
 
   const issuedDate = new Intl.DateTimeFormat(locale, {
@@ -44,7 +66,19 @@ export function InvoiceDialog({
             <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
             <span>Sale committed · {invoice.invoiceNumber}</span>
           </div>
-          <span className="text-xs font-medium">Immutable snapshot</span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium">Immutable snapshot</span>
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close invoice preview"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-control text-success hover:bg-surface/60"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-5 text-sm">
@@ -137,10 +171,107 @@ export function InvoiceDialog({
           </div>
         </div>
 
+        {(voice || onPostCheckoutCommand || printStatusMessage) && (
+          <div className="no-print space-y-2 border-t border-border bg-background px-5 py-3 text-xs">
+            {printStatusMessage && (
+              <p role="status" className="rounded-control border border-info/30 bg-info-bg px-3 py-1.5 font-medium text-info">
+                {printStatusMessage}
+              </p>
+            )}
+            {commandError && (
+              <p role="alert" className="rounded-control border border-danger/30 bg-danger-bg px-3 py-1.5 font-medium text-danger">
+                {commandError}
+              </p>
+            )}
+            {voice && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-medium text-foreground">
+                    Post-checkout voice:{" "}
+                    <span className="text-muted-foreground">
+                      {voice.intendedListening
+                        ? `Listening (${voice.state}) — say "Print receipt" or "Start a new bill"`
+                        : "Paused during checkout (click Resume voice to speak)"}
+                    </span>
+                  </p>
+                  {lastCommand?.feedback && (
+                    <p className="truncate text-muted-foreground">Verbl: {lastCommand.feedback}</p>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {voice.state === "speaking" && onInterruptFeedback && (
+                    <button
+                      type="button"
+                      onClick={onInterruptFeedback}
+                      className="inline-flex min-h-9 items-center gap-1 rounded-control border border-control-border bg-surface px-2.5 font-medium text-foreground"
+                    >
+                      <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Stop speaking</span>
+                    </button>
+                  )}
+                  {onToggleListening && (
+                    <button
+                      type="button"
+                      onClick={onToggleListening}
+                      className={`inline-flex min-h-9 items-center gap-1.5 rounded-control px-3 font-semibold ${
+                        voice.intendedListening
+                          ? "border border-danger/40 bg-danger-bg text-danger"
+                          : "border border-control-border bg-surface text-foreground hover:bg-surface-muted"
+                      }`}
+                    >
+                      {voice.intendedListening ? (
+                        <>
+                          <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Stop listening</span>
+                        </>
+                      ) : (
+                        <>
+                          <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Resume voice</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+            {onPostCheckoutCommand && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const cmd = postText.trim();
+                  if (!cmd) return;
+                  setPostText("");
+                  await onPostCheckoutCommand(cmd);
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  type="text"
+                  aria-label="Post-checkout command"
+                  value={postText}
+                  onChange={(e) => setPostText(e.target.value)}
+                  placeholder='Say or type "Print receipt" or "Start a new bill"…'
+                  className="min-h-9 flex-1 rounded-control border border-control-border bg-surface px-3 text-xs text-foreground"
+                />
+                <button
+                  type="submit"
+                  disabled={busy || !postText.trim()}
+                  aria-label="Run post-checkout command"
+                  className="inline-flex min-h-9 items-center gap-1 rounded-control border border-control-border bg-surface px-3 text-xs font-medium text-foreground hover:bg-surface-muted disabled:opacity-45"
+                >
+                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Run</span>
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
         <div className="no-print flex flex-wrap items-center justify-between gap-3 border-t border-border bg-surface px-5 py-4">
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => (onPrint ? onPrint() : window.print())}
             className="inline-flex min-h-11 items-center gap-2 rounded-control border border-control-border bg-surface px-4 text-sm font-medium text-foreground hover:bg-surface-muted"
           >
             <Printer className="h-4 w-4" aria-hidden="true" />

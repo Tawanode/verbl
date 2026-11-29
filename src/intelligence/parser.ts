@@ -1588,9 +1588,30 @@ function parseSingleClause(
   // Standalone UNDO
   if (
     joined === "undo" ||
+    joined === "undo that" ||
     joined === "undo last" ||
+    joined === "undo last action" ||
+    joined === "undo the last action" ||
+    joined === "undo previous" ||
+    joined === "undo previous action" ||
+    joined === "revert last" ||
     joined === "pichla hatao" ||
     joined === "पिछला हटाओ" ||
+    joined === "पिछला काम वापस कर दो" ||
+    joined === "पिछला काम वापस करो" ||
+    joined === "पिछला वापस कर दो" ||
+    joined === "पिछला वापस करो" ||
+    joined === "जो अभी किया उसे वापस करो" ||
+    joined === "जो अभी किया वह वापस करो" ||
+    joined === "जो अभी किया वापस करो" ||
+    joined === "last action undo करो" ||
+    joined === "last action undo कर दो" ||
+    joined === "last action undo" ||
+    joined === "last undo" ||
+    joined === "pichla undo" ||
+    joined === "पिछला undo" ||
+    joined === "pichhla wapas karo" ||
+    joined === "पिछला वापस करदो" ||
     joined === "last hatao" ||
     joined === "pichhla hatao" ||
     joined === "नहीं पहले वाला रहने दो" ||
@@ -1599,6 +1620,90 @@ function parseSingleClause(
     joined === "pehla wala rehne do"
   ) {
     return { kind: "UNDO", clauseIndex, raw: joined };
+  }
+
+  // Strictly read-only current-cart billing queries (never business analytics or account balances)
+  const analyticsOrAccountBlock =
+    /\b(sales|revenue|profit|margin|summary|overview|inventory|stock|report|customers?|balance|outstanding|ledger|udhar|udhaar|bakaya|today|month|week)\b|\b(उधार|बकाया|ग्राहक|स्टॉक|बिक्री|मुनाफा)\b/.test(
+      joined,
+    );
+  if (!analyticsOrAccountBlock) {
+    const cleanQ = joined.replace(/[?!।.]+$/g, "").trim();
+    const isTotalQuery =
+      /^(what is (the )?(current |my )?(bill )?total|how much is (the |my )?(bill|total)|current total|bill total|total please|kitne paise hue|kitna paisa hua|bill kitna hua|total kitna hua|total kitna hai|कितने पैसे हुए|कुल बिल कितना है|कुल बिल कितना हुआ|बिल कितना हुआ|बिल कितना है|टोटल कितना है|टोटल कितना हुआ|कुल कितना हुआ|कितना हुआ)$/.test(
+        cleanQ,
+      );
+    if (isTotalQuery) {
+      return { kind: "QUERY_CART", clauseIndex, raw: joined, queryType: "total" };
+    }
+
+    const isCountQuery =
+      /^(how many (different )?items (are )?(in )?(the |this )?(cart|bill)|number of items in (the |this )?(cart|bill)|bill me kitne item hai|cart me kitne item hai|बिल में कितने आइटम( हैं| है)?|कार्ट में कितने आइटम( हैं| है)?|कितने आइटम हैं)$/.test(
+        cleanQ,
+      );
+    if (isCountQuery) {
+      return { kind: "QUERY_CART", clauseIndex, raw: joined, queryType: "item_count" };
+    }
+
+    const isItemQtyQuery =
+      /^(how (many|much) .+ in (the |this |my )?(cart|bill))$/.test(cleanQ) ||
+      /^(बिल|कार्ट|bill|cart)\s+(में|me|mein)\s+(कितने|कितनी|कितना|kitne|kitni|kitna)\s+.+(\s+(हैं|है|hai|hain))?$/.test(
+        cleanQ,
+      ) ||
+      /^(बिल|कार्ट|bill|cart)\s+(में|me|mein)\s+.+\s+(कितने|कितनी|कितना|kitne|kitni|kitna)(\s+(हैं|है|hai|hain))?$/.test(
+        cleanQ,
+      ) ||
+      /^.+\s+(कितने|कितनी|कितना|kitne|kitni|kitna)\s+(हैं|है|hai|hain)(\s+(बिल|कार्ट|bill|cart)\s+(में|me|mein))?$/.test(
+        cleanQ,
+      );
+    if (isItemQtyQuery) {
+      const stripQWords = new Set([
+        "how", "many", "much", "is", "are", "there", "in", "the", "this", "my", "cart", "bill",
+        "बिल", "कार्ट", "में", "कितने", "कितनी", "कितना", "हैं", "है", "me", "mein", "kitne", "kitni", "kitna", "hai", "hain",
+      ]);
+      const qTokens = cleanQ.split(/\s+/).filter((t) => t && !stripQWords.has(t));
+      const { remaining, selector } = extractQualifiers(qTokens);
+      const phrase = remaining.join(" ").trim();
+      if (phrase) {
+        return {
+          kind: "QUERY_CART",
+          clauseIndex,
+          raw: joined,
+          queryType: "item_quantity",
+          phrase,
+          selector: hasSelector(selector) ? selector : undefined,
+        };
+      }
+    }
+  }
+
+  // Strictly scoped PRINT_INVOICE (must evaluate BEFORE PREPARE_CHECKOUT)
+  const cleanAction = joined.replace(/[?!।.]+$/g, "").trim();
+  if (
+    /^(print(?:\s+(?:the|this|my))?(?:\s+(?:last|previous))?\s+(?:bill|receipt|invoice)|(?:(?:last|previous)\s+)?(?:bill|receipt|invoice)\s+print(?:\s+(?:kar do|karo|kardo|कर दो|करो))?|(?:(?:पिछला|पिछली)\s+)?(?:बिल|रसीद|इनवॉइस)\s*प्रिंट(?:\s*(?:कर दो|करो|करदे|कर दे|कीजिए|करें))?)$/.test(
+      cleanAction,
+    )
+  ) {
+    const isLast = /\b(last|previous)\b|पिछला|पिछली|pichla|pichli/.test(cleanAction);
+    return {
+      kind: "PRINT_INVOICE",
+      clauseIndex,
+      raw: joined,
+      target: isLast ? "last" : "current",
+    };
+  }
+
+  // Strictly scoped START_NEW_BILL (must evaluate BEFORE PREPARE_CHECKOUT)
+  if (
+    /^(start( a)? new bill|new bill|next bill|next customer|start next bill|naya bill( shuru karo| banao)?|agla (bill|grahak)|नया बिल( शुरू करो| शुरू कर दो| बनाओ| बना दो)?|अगला बिल( शुरू करो| बनाओ| बना दो)?|अगला ग्राहक)$/.test(
+      cleanAction,
+    )
+  ) {
+    return {
+      kind: "START_NEW_BILL",
+      clauseIndex,
+      raw: joined,
+    };
   }
 
   // Strictly scoped DISCARD_PENDING — NEVER triggers on product/quantity removal commands

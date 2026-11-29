@@ -29,6 +29,9 @@ export interface CartSnapshot extends Omit<Draft, "items">, Currency {
 export type LanguageStep =
   | Exclude<CartAction, { kind: "CANCEL_CART" }>
   | { kind: "PREPARE_CHECKOUT" }
+  | { kind: "QUERY_CART"; queryType: "total" | "item_count" | "item_quantity"; affectedVariantIds: string[]; reasonCode?: string }
+  | { kind: "PRINT_INVOICE" }
+  | { kind: "START_NEW_BILL" }
   | { kind: "REJECT"; intent: string; reasonCode: string };
 export type LanguageClause = (
   cart: CartSnapshot,
@@ -433,10 +436,10 @@ export function carts(persistence: CartPersistence) {
     });
   }
   return {
-    create(storeId: string) {
+    create(storeId: string, options?: { playground?: boolean }) {
       return persistence.write(() => {
         const money = currency(storeId);
-        const cartId = randomUUID();
+        const cartId = options?.playground ? `playground-${randomUUID()}` : randomUUID();
         persistence.insertCart(storeId, cartId);
         return readCart(persistence.forCart(storeId, cartId), money);
       });
@@ -476,6 +479,18 @@ export function carts(persistence: CartPersistence) {
           try {
             if (step.kind === "REJECT") {
               outcomes.push({ ...outcome, reasonCode: step.reasonCode });
+            } else if (step.kind === "QUERY_CART") {
+              outcomes.push({
+                ...outcome,
+                status: "applied",
+                affectedVariantIds: step.affectedVariantIds,
+                ...(step.reasonCode ? { reasonCode: step.reasonCode } : {}),
+              });
+            } else if (step.kind === "PRINT_INVOICE" || step.kind === "START_NEW_BILL") {
+              if (clauses.length > 1) {
+                throw new CommerceError(422, "INVALID_CLAUSES", "Issue this command separately.");
+              }
+              outcomes.push({ ...outcome, status: "applied" });
             } else if (step.kind === "PREPARE_CHECKOUT") {
               if (clauses.length > 1)
                 throw new CommerceError(422, "SEPARATE_CHECKOUT", "Request checkout separately.");

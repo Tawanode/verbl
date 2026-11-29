@@ -128,11 +128,57 @@ export function LiveCounter() {
         />
       )}
 
+      {ws.newBillPromptOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-new-bill-title"
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-foreground/50 p-4"
+        >
+          <div className="w-full max-w-md space-y-4 rounded-panel border border-border bg-surface p-5 shadow-2xl">
+            <div>
+              <h3 id="confirm-new-bill-title" className="text-base font-semibold text-foreground">
+                Current bill already has items
+              </h3>
+              <p className="mt-1 text-xs text-muted-foreground">
+                To prevent accidental loss of an active customer order, choose whether to keep the
+                current draft or discard it and start a fresh bill.
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={ws.keepCurrentBill}
+                className="min-h-10 rounded-control border border-control-border bg-surface px-4 text-sm font-medium text-foreground hover:bg-surface-muted"
+              >
+                Keep current bill
+              </button>
+              <button
+                type="button"
+                disabled={ws.busyAction}
+                onClick={() => void ws.discardAndStartNewBill()}
+                className="min-h-10 rounded-control bg-danger px-4 text-sm font-semibold text-surface hover:opacity-90 disabled:opacity-50"
+              >
+                Discard &amp; start new bill
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <InvoiceDialog
         invoice={ws.completedInvoice}
         locale={storeLocale}
         busy={ws.busyAction}
         onStartNewBill={ws.startNewBill}
+        onPrint={ws.requestPrintInvoice}
+        printStatusMessage={ws.printStatusMessage}
+        voice={ws.voiceSnapshot}
+        lastCommand={ws.lastCommand}
+        commandError={ws.commandError}
+        onToggleListening={ws.toggleListening}
+        onInterruptFeedback={ws.interruptFeedback}
+        onPostCheckoutCommand={(cmd) => ws.submitTextCommand(cmd)}
       />
     </AppShell>
   );
