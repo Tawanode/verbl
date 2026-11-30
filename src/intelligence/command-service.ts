@@ -17,7 +17,9 @@ export function executeVoiceOrTextCommand(
   const startedAt = performance.now();
   const repo = repository(db);
   const catalogue = repo.catalogue(storeId);
-  const storeLocale = repo.stores().find((s) => s.id === storeId)?.locale ?? "en-IN";
+  const storeMeta = repo.stores().find((s) => s.id === storeId);
+  const storeLocale = storeMeta?.locale ?? "en-IN";
+  const storeName = storeMeta?.name;
   const semanticProvider = getDefaultSemanticProvider();
   const service = cartService(db);
   const preCart = service.snapshot(storeId, cartId);
@@ -34,7 +36,7 @@ export function executeVoiceOrTextCommand(
   // Bounded context-sensitive phonetic recovery when primary grammar fails to resolve cleanly
   if (!interpretation.tooManyClauses && interpretation.clauses.length > 0) {
     const initialSteps = interpretation.clauses.map((c) =>
-      resolveClauseToStep(c, catalogue, preCart, [], null),
+      resolveClauseToStep(c, catalogue, preCart, [], null, body.activeClarificationId ?? null),
     );
     const hasUnresolvedFailure = initialSteps.some(
       (s) =>
@@ -92,7 +94,14 @@ export function executeVoiceOrTextCommand(
         }
         return { kind: "PRINT_INVOICE" as const };
       }
-      return resolveClauseToStep(clause, catalogue, cart, previous, focusVariantId);
+      return resolveClauseToStep(
+        clause,
+        catalogue,
+        cart,
+        previous,
+        focusVariantId,
+        body.activeClarificationId ?? null,
+      );
     },
   );
 
@@ -122,6 +131,9 @@ export function executeVoiceOrTextCommand(
     feedback: formatCommandFeedback(result.outcomes, result.cart, catalogue, storeLocale, preCart, {
       clauses: interpretation.clauses,
       clientAction,
+      responseLocale: body.locale,
+      originalText: body.text,
+      storeName,
     }),
     diagnostics: {
       originalTranscript: body.text,

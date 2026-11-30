@@ -4,11 +4,57 @@ import { aliases, variants } from "./catalogue-fixtures.mts";
 const profiles = { sweets: "Sweet shop", grocery: "General store" } as const;
 export type ProfileId = keyof typeof profiles;
 
+function seedAliasLocale(value: string): string {
+  return /[\u0900-\u097f]/u.test(value) ||
+    ["samose", "chawal", "tel", "cheeni", "namak", "aata", "atta", "chai", "sabun", "dudh", "doodh"].includes(value)
+    ? "hi-IN"
+    : "en-IN";
+}
+
+function backfillSeedAliases(db: Database.Database, store: ProfileId) {
+  const isDemo = db
+    .prepare("SELECT 1 FROM stores WHERE id=? AND is_demo=1")
+    .get(store);
+  if (!isDemo) return;
+  const now = Date.now();
+  const findVariant = db.prepare(
+    "SELECT id FROM product_variants WHERE id=? AND store_id=? AND active=1",
+  );
+  const insertIgnoreAlias = db.prepare(
+    "INSERT OR IGNORE INTO product_aliases(id,store_id,variant_id,alias,normalized_alias,locale,source,created_at) VALUES (?,?,?,?,?,?,'SEED',?)",
+  );
+  const removeAmbiguousSingleLaddu = db.prepare(
+    "DELETE FROM product_aliases WHERE store_id=? AND variant_id=? AND source='SEED' AND normalized_alias IN ('laddu','लड्डू')",
+  );
+  removeAmbiguousSingleLaddu.run(store, store + "-S02");
+  for (const [sku, label] of variants) {
+    if (sku.startsWith("S") !== (store === "sweets")) continue;
+    const id = store + "-" + sku;
+    if (!findVariant.get(id, store)) continue;
+    const family = label.split(" ₹")[0];
+    for (const value of [...new Set([family, label, ...(aliases[sku] ?? [])])]) {
+      const normalized = value.normalize("NFKC").toLowerCase();
+      insertIgnoreAlias.run(
+        id + "-alias-seed-" + normalized.replace(/\s+/g, "_"),
+        store,
+        id,
+        value,
+        normalized,
+        seedAliasLocale(value),
+        now,
+      );
+    }
+  }
+}
+
 function insertProfile(db: Database.Database, store: ProfileId) {
   const marker = db
     .prepare("SELECT seed_version FROM seed_profiles WHERE store_id=?")
     .get(store);
-  if (marker) return;
+  if (marker) {
+    backfillSeedAliases(db, store);
+    return;
+  }
   const now = Date.now();
   // A colliding unmarked store must never acquire fictional stock or demo status.
   db.prepare(
@@ -24,7 +70,7 @@ function insertProfile(db: Database.Database, store: ProfileId) {
     "INSERT INTO inventory_movements(id,store_id,variant_id,kind,delta_qty,balance_after,created_at) VALUES (?,?,?,'OPENING',?,?,?)",
   );
   const alias = db.prepare(
-    "INSERT INTO product_aliases(id,store_id,variant_id,alias,normalized_alias,locale,source,created_at) VALUES (?,?,?,?,?,?,'SEED',?)",
+    "INSERT OR IGNORE INTO product_aliases(id,store_id,variant_id,alias,normalized_alias,locale,source,created_at) VALUES (?,?,?,?,?,?,'SEED',?)",
   );
   const families = new Set<string>();
   for (const [sku, label, dimension, basis, rate, stock] of variants) {

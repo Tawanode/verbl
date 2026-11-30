@@ -54,9 +54,16 @@ export class MicrophoneDiagnosticsMonitor {
   };
 
   private readonly onChange: (snapshot: AudioSignalSnapshot) => void;
+  private deviceChangeListener: (() => void) | null = null;
 
   constructor(onChange: (snapshot: AudioSignalSnapshot) => void) {
     this.onChange = onChange;
+    if (typeof navigator !== "undefined" && navigator.mediaDevices?.addEventListener) {
+      this.deviceChangeListener = () => {
+        void this.refreshCapabilities();
+      };
+      navigator.mediaDevices.addEventListener("devicechange", this.deviceChangeListener);
+    }
   }
 
   getSnapshot(): AudioSignalSnapshot {
@@ -221,13 +228,16 @@ export class MicrophoneDiagnosticsMonitor {
       if (generation !== this.generation) return;
       const name = err instanceof Error ? err.name : "";
       const denied = name === "NotAllowedError" || name === "PermissionDeniedError";
+      const missingDevice = name === "NotFoundError" || name === "OverconstrainedError";
       this.stopTest();
       this.emit({
         active: false,
         permission: denied ? "denied" : this.snapshot.permission,
         error: denied
           ? "Microphone permission was denied. Allow microphone access in browser site settings."
-          : "Unable to open microphone audio stream for diagnostics.",
+          : missingDevice
+            ? "Selected microphone is unavailable or disconnected (e.g. Bluetooth headset offline). Choose System default or reconnect."
+            : "Unable to open microphone audio stream for diagnostics.",
       });
     }
   }
@@ -309,5 +319,13 @@ export class MicrophoneDiagnosticsMonitor {
 
   dispose(): void {
     this.stopTest();
+    if (
+      this.deviceChangeListener &&
+      typeof navigator !== "undefined" &&
+      navigator.mediaDevices?.removeEventListener
+    ) {
+      navigator.mediaDevices.removeEventListener("devicechange", this.deviceChangeListener);
+      this.deviceChangeListener = null;
+    }
   }
 }

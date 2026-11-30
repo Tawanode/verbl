@@ -121,7 +121,7 @@ test.describe("M6 Conversational Billing Completion & Judge Experience", () => {
     await expect(page.getByRole("heading", { level: 2, name: /Judge Guide/ })).toBeVisible();
     await expect(page.getByText(/does not simulate microphone recognition/i)).toBeVisible();
 
-    // Wait for playground cart initialization and run Scenario A + B
+    // Run the published steps in order, including the compound edit on a two-line cart.
     const runButtons = page.getByRole("button", { name: "Run text" });
     await expect(runButtons.first()).toBeEnabled();
     await runButtons.nth(0).click();
@@ -129,10 +129,24 @@ test.describe("M6 Conversational Billing Completion & Judge Experience", () => {
     await runButtons.nth(1).click();
     await expect(page.getByText(/Playground cart \(v2\)/)).toBeVisible();
     await expect(page.getByText("₹1,060.00").first()).toBeVisible();
+    const playground = page.getByRole("complementary").filter({ hasText: "Text-mode testing" });
+    for (const [index, total] of ["₹560.00", "₹1,285.00", "₹2,135.00", "₹1,360.00", "₹1,390.00"].entries()) {
+      await runButtons.nth(index + 2).click();
+      await expect(playground.getByText(total, { exact: true }).first()).toBeVisible();
+    }
+
+    // Universal Product Testing card renders dynamic catalogue examples and templates
+    await expect(page.getByRole("heading", { name: /Universal Product Testing/ })).toBeVisible();
+    await page.getByRole("button", { name: "Fresh draft" }).click();
+    await expect(playground.getByText("₹0.00", { exact: true }).first()).toBeVisible();
+    const liveMassBtn = page.locator("section").filter({ hasText: "Universal Product Testing" }).getByRole("button", { name: "Run text" }).first();
+    await expect(liveMassBtn).toBeEnabled();
+    await liveMassBtn.click();
+    await expect(playground.getByText("Kaju Katli", { exact: true })).toBeVisible();
 
     // Return to Live Counter and verify primary cart was untouched
     if (isMobile) await page.getByRole("button", { name: "Open navigation menu" }).click();
     await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Live Counter", exact: true }).click();
-    await expect(page.getByTestId("cart-grand-total")).toBeVisible();
+    await expect(page.getByTestId("cart-grand-total")).toHaveText("₹0.00");
   });
 });

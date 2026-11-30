@@ -32,12 +32,28 @@ const UNIT_ALIASES = new Map<string, { unit: CanonicalUnit; dimension: Measureme
   ["pkts", { unit: "packet", dimension: "COUNT" }],
   ["पैकेट", { unit: "packet", dimension: "COUNT" }],
   ["पैकेट्स", { unit: "packet", dimension: "COUNT" }],
+  ["पैक", { unit: "packet", dimension: "COUNT" }],
+  ["पैक्स", { unit: "packet", dimension: "COUNT" }],
 
   ["box", { unit: "box", dimension: "COUNT" }],
   ["boxes", { unit: "box", dimension: "COUNT" }],
   ["dabba", { unit: "box", dimension: "COUNT" }],
+  ["dabbe", { unit: "box", dimension: "COUNT" }],
+  ["dibba", { unit: "box", dimension: "COUNT" }],
+  ["dibbe", { unit: "box", dimension: "COUNT" }],
+  ["डब्बा", { unit: "box", dimension: "COUNT" }],
+  ["डब्बे", { unit: "box", dimension: "COUNT" }],
   ["डिब्बा", { unit: "box", dimension: "COUNT" }],
+  ["डिब्बे", { unit: "box", dimension: "COUNT" }],
   ["बॉक्स", { unit: "box", dimension: "COUNT" }],
+  ["बॉक्सेस", { unit: "box", dimension: "COUNT" }],
+
+  ["bottle", { unit: "piece", dimension: "COUNT" }],
+  ["bottles", { unit: "piece", dimension: "COUNT" }],
+  ["बोतल", { unit: "piece", dimension: "COUNT" }],
+  ["बोतलें", { unit: "piece", dimension: "COUNT" }],
+  ["बॉटल", { unit: "piece", dimension: "COUNT" }],
+  ["बॉटल्स", { unit: "piece", dimension: "COUNT" }],
 
   // MASS
   ["g", { unit: "g", dimension: "MASS" }],
@@ -47,6 +63,7 @@ const UNIT_ALIASES = new Map<string, { unit: CanonicalUnit; dimension: Measureme
   ["grams", { unit: "g", dimension: "MASS" }],
   ["ग्राम", { unit: "g", dimension: "MASS" }],
   ["ग्राम्स", { unit: "g", dimension: "MASS" }],
+  ["ग्रामस", { unit: "g", dimension: "MASS" }],
 
   ["kg", { unit: "kg", dimension: "MASS" }],
   ["kgs", { unit: "kg", dimension: "MASS" }],
@@ -55,6 +72,7 @@ const UNIT_ALIASES = new Map<string, { unit: CanonicalUnit; dimension: Measureme
   ["kilogram", { unit: "kg", dimension: "MASS" }],
   ["kilograms", { unit: "kg", dimension: "MASS" }],
   ["किलो", { unit: "kg", dimension: "MASS" }],
+  ["किलों", { unit: "kg", dimension: "MASS" }],
   ["किलोग्राम", { unit: "kg", dimension: "MASS" }],
 
   // VOLUME
@@ -65,6 +83,7 @@ const UNIT_ALIASES = new Map<string, { unit: CanonicalUnit; dimension: Measureme
   ["milliliters", { unit: "mL", dimension: "VOLUME" }],
   ["मिली", { unit: "mL", dimension: "VOLUME" }],
   ["मिलीलीटर", { unit: "mL", dimension: "VOLUME" }],
+  ["मिलीलीटर्स", { unit: "mL", dimension: "VOLUME" }],
 
   ["l", { unit: "L", dimension: "VOLUME" }],
   ["ltr", { unit: "L", dimension: "VOLUME" }],
@@ -74,6 +93,8 @@ const UNIT_ALIASES = new Map<string, { unit: CanonicalUnit; dimension: Measureme
   ["liter", { unit: "L", dimension: "VOLUME" }],
   ["liters", { unit: "L", dimension: "VOLUME" }],
   ["लीटर", { unit: "L", dimension: "VOLUME" }],
+  ["लिटर", { unit: "L", dimension: "VOLUME" }],
+  ["लीटर्स", { unit: "L", dimension: "VOLUME" }],
 
   // LENGTH
   ["cm", { unit: "cm", dimension: "LENGTH" }],
@@ -92,6 +113,7 @@ const UNIT_ALIASES = new Map<string, { unit: CanonicalUnit; dimension: Measureme
   ["meter", { unit: "m", dimension: "LENGTH" }],
   ["meters", { unit: "m", dimension: "LENGTH" }],
   ["मीटर", { unit: "m", dimension: "LENGTH" }],
+  ["मीटर्स", { unit: "m", dimension: "LENGTH" }],
 ]);
 
 export function parseUnitToken(token: string): CanonicalUnit | undefined {

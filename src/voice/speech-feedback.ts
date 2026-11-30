@@ -6,13 +6,22 @@ declare global {
   }
 }
 
+function getTestFeedbackProvider(): FeedbackProvider | undefined {
+  if (process.env.NODE_ENV !== "development" || process.env.NEXT_PUBLIC_VERBL_E2E !== "1") {
+    return undefined;
+  }
+  return typeof window === "undefined" ? undefined : window.__VERBL_TEST_FEEDBACK_PROVIDER__;
+}
+
 export class BrowserFeedbackProvider implements FeedbackProvider {
   private fallbackTimer: ReturnType<typeof setTimeout> | null = null;
   private toneCtx: AudioContext | null = null;
+  private speakSeq = 0;
 
   isSupported(): boolean {
-    if (typeof window !== "undefined" && window.__VERBL_TEST_FEEDBACK_PROVIDER__) {
-      return window.__VERBL_TEST_FEEDBACK_PROVIDER__.isSupported();
+    const testProvider = getTestFeedbackProvider();
+    if (testProvider) {
+      return testProvider.isSupported();
     }
     return (
       typeof window !== "undefined" &&
@@ -23,8 +32,9 @@ export class BrowserFeedbackProvider implements FeedbackProvider {
 
   playTone(kind: "ack" | "clarify"): void {
     if (typeof window === "undefined") return;
-    if (window.__VERBL_TEST_FEEDBACK_PROVIDER__?.playTone) {
-      window.__VERBL_TEST_FEEDBACK_PROVIDER__.playTone(kind);
+    const testProvider = getTestFeedbackProvider();
+    if (testProvider?.playTone) {
+      testProvider.playTone(kind);
       return;
     }
     const Ctx =
@@ -54,8 +64,9 @@ export class BrowserFeedbackProvider implements FeedbackProvider {
   }
 
   speak(text: string, options: FeedbackSpeakOptions): void {
-    if (typeof window !== "undefined" && window.__VERBL_TEST_FEEDBACK_PROVIDER__) {
-      window.__VERBL_TEST_FEEDBACK_PROVIDER__.speak(text, options);
+    const testProvider = getTestFeedbackProvider();
+    if (testProvider) {
+      testProvider.speak(text, options);
       return;
     }
     if (!this.isSupported() || !text.trim()) {
@@ -64,6 +75,7 @@ export class BrowserFeedbackProvider implements FeedbackProvider {
     }
 
     this.cancel();
+    const seq = ++this.speakSeq;
     const synth = window.speechSynthesis;
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = options.locale;
@@ -80,7 +92,7 @@ export class BrowserFeedbackProvider implements FeedbackProvider {
 
     let finished = false;
     const finish = (errored = false) => {
-      if (finished) return;
+      if (finished || seq !== this.speakSeq) return;
       finished = true;
       if (this.fallbackTimer) {
         clearTimeout(this.fallbackTimer);
@@ -91,6 +103,7 @@ export class BrowserFeedbackProvider implements FeedbackProvider {
     };
 
     utterance.onstart = () => {
+      if (seq !== this.speakSeq) return;
       options.onStart?.();
     };
     utterance.onend = () => finish(false);
@@ -108,8 +121,10 @@ export class BrowserFeedbackProvider implements FeedbackProvider {
   }
 
   cancel(): void {
-    if (typeof window !== "undefined" && window.__VERBL_TEST_FEEDBACK_PROVIDER__) {
-      window.__VERBL_TEST_FEEDBACK_PROVIDER__.cancel();
+    this.speakSeq += 1;
+    const testProvider = getTestFeedbackProvider();
+    if (testProvider) {
+      testProvider.cancel();
       return;
     }
     if (this.fallbackTimer) {

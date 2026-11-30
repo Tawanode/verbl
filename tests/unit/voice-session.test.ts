@@ -5,6 +5,7 @@ import {
   selectBestTranscriptAlternative,
 } from "@/intelligence/alternatives";
 import { MAX_ERROR_RESTARTS, VoiceSessionController } from "@/voice/session-controller";
+import { BrowserSpeechProvider } from "@/voice/web-speech-provider";
 import type {
   FeedbackProvider,
   FeedbackSpeakOptions,
@@ -84,6 +85,32 @@ class MockFeedbackProvider implements FeedbackProvider {
     opts?.onEnd?.();
   }
 }
+
+it("ignores the E2E speech provider in production even if the test flag is set", async () => {
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("NEXT_PUBLIC_VERBL_E2E", "1");
+  vi.stubGlobal("window", {
+    get __VERBL_TEST_SPEECH_PROVIDER__() {
+      throw new Error("Production consulted the E2E provider");
+    },
+  });
+  try {
+    const provider = new BrowserSpeechProvider();
+    const onError = vi.fn();
+    expect(provider.isSupported()).toBe(false);
+    expect(provider.getCapabilities().speechSupported).toBe(false);
+    await provider.start({
+      sessionId: "production", locale: "en-IN",
+      onStart: vi.fn(), onEnd: vi.fn(), onEvent: vi.fn(), onError,
+    });
+    expect(onError).toHaveBeenCalledWith("unsupported", expect.any(String));
+    provider.stop();
+    provider.dispose();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
 
 describe("M4 VoiceSessionController simulated lifecycle safeguards", () => {
   it("never starts automatically, ignores interim transcripts, and deduplicates final utterance IDs", async () => {

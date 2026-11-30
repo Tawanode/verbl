@@ -183,7 +183,10 @@ export class FasterWhisperSpeechProvider implements SpeechProvider {
     try {
       const mode = options.languageMode ?? this.languageMode;
       const url = new URL("/api/v1/speech/transcribe", window.location.origin);
-      url.searchParams.set("language", mode === "en" || options.locale.startsWith("en-") ? "en" : "hi");
+      url.searchParams.set(
+        "language",
+        mode === "en" || options.locale.startsWith("en-") ? "en" : mode === "hinglish" ? "auto" : "hi",
+      );
       const headers: Record<string, string> = {
         "Content-Type": "audio/wav", "X-Verbl-Locale": options.locale,
         "X-Verbl-Lang-Mode": mode, "X-Verbl-Utterance-Id": item.id,

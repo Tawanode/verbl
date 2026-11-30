@@ -96,7 +96,8 @@ function decodeBoundedHeader(raw: string | null, fallbackQuery: string | null, m
 }
 
   const url = new URL(request.url);
-  const language = url.searchParams.get("language") === "en" ? "en" : "hi";
+  const rawLang = url.searchParams.get("language");
+  const language = rawLang === "en" ? "en" : rawLang === "auto" ? "auto" : "hi";
   const langMode =
     request.headers.get("x-verbl-lang-mode") ??
     url.searchParams.get("mode") ??

@@ -22,6 +22,7 @@ function describeReason(kind: string, reasonCode?: string, missingSlot?: string)
   if (missingSlot === "TARGET") return "Confirm cart item";
   if (missingSlot === "PRODUCT" || reasonCode === "MISSING_PRODUCT") return "Choose product";
   if (missingSlot === "QUANTITY" || reasonCode === "MISSING_QUANTITY") return "Specify quantity";
+  if (missingSlot === "UNIT") return "Specify unit";
   if (reasonCode === "FUZZY_MATCH") return "Confirm suggested match";
   if (kind === "AMBIGUOUS_SKU") return "Choose product variant";
   if (kind === "AMBIGUOUS_TARGET") return "Choose which cart line";

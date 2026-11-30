@@ -352,9 +352,13 @@ export function repairSpeechTranscript(
     }
 
     // 1. Bounded ASR Time-Format Repair
-    // Do NOT touch genuine clock times ("at 7:30", "7:30 pm", "7:30 बजे") or genuine decimals ("7.30 kg").
-    const colonMatch = token.match(/^([1-9]|1[0-2]):(30)$/);
-    const dotMatch = token.match(/^([1-9])\.(30)$/);
+    // Do NOT touch genuine clock times ("at 7:45", "7:45 pm", "7:45 बजे") or genuine decimals ("7.45 kg").
+    const colonMatch = token.match(/^([1-9]|1[0-2]):(15|30|45)$/);
+    const dotMatch = token.match(/^([1-9])\.(15|30|45)$/);
+    const matchedMinutes = Number((colonMatch ?? dotMatch)?.[2] ?? 0);
+    const fracHundred = matchedMinutes === 15 ? 25 : matchedMinutes === 30 ? 50 : 75;
+    const fracThousand = matchedMinutes === 15 ? 250 : matchedMinutes === 30 ? 500 : 750;
+    const fracDecimal = matchedMinutes === 15 ? "25" : matchedMinutes === 30 ? "5" : "75";
     const nextIsTemporal = next !== undefined && TIME_TEMPORAL_MARKERS.has(next);
     const prevIsTemporalPrep = prev === "at" || prev === "बजे";
     const nextIsHundred = next !== undefined && HUNDRED_MULTIPLIER_WORDS.has(next);
@@ -365,42 +369,43 @@ export function repairSpeechTranscript(
     const next2IsUnit = Boolean(next2Unit);
 
     if (!nextIsTemporal && !prevIsTemporalPrep) {
-      // Unambiguous: "7:30 सौ [ग्राम|context]" -> 750, "7:30 हजार [ग्राम|context]" -> 7500, "7:30 किलो" -> 7.5
+      // Unambiguous: "7:30 सौ [ग्राम|context]" -> 750, "7:45 सौ [ग्राम|context]" -> 775, "7:30 हजार" -> 7500
       if (colonMatch && nextIsHundred && (next2IsUnit || normalizedTokens.length >= 3)) {
         const hour = Number(colonMatch[1]);
-        repairedTokens.push(`${hour * 100 + 50}`);
+        repairedTokens.push(`${hour * 100 + fracHundred}`);
         i += 1; // consume misplaced "सौ"
         continue;
       }
       if (dotMatch && nextIsHundred && (next2IsUnit || normalizedTokens.length >= 3)) {
         const hour = Number(dotMatch[1]);
-        repairedTokens.push(`${hour * 100 + 50}`);
+        repairedTokens.push(`${hour * 100 + fracHundred}`);
         i += 1;
         continue;
       }
       if ((colonMatch || dotMatch) && nextIsThousand && (next2IsUnit || normalizedTokens.length >= 3)) {
         const hour = Number((colonMatch ?? dotMatch)![1]);
-        repairedTokens.push(`${hour * 1000 + 500}`);
+        repairedTokens.push(`${hour * 1000 + fracThousand}`);
         i += 1;
         continue;
       }
       if (colonMatch && nextUnit && LARGE_UNIT_CANONICAL.has(nextUnit)) {
         const hour = Number(colonMatch[1]);
-        repairedTokens.push(`${hour}.5`);
+        repairedTokens.push(`${hour}.${fracDecimal}`);
         continue;
       }
 
-      // Genuinely ambiguous time artifact without explicit scale ("7:30 ग्राम काजू कतली"): ask clarification cleanly
+      // Genuinely ambiguous time artifact without explicit scale ("7:45 ग्राम काजू कतली"): ask clarification cleanly
       if (colonMatch && (nextIsUnit || next2IsUnit)) {
         const hour = Number(colonMatch[1]);
+        const fracVal = matchedMinutes === 15 ? 0.25 : matchedMinutes === 30 ? 0.5 : 0.75;
         const marker = `__verbl_repair_${repairSeq++}__`;
         uncertainByMarker[marker] = {
           kind: "time_format",
           rawToken: token,
           reasonCode: "UNCERTAIN_NUMBER",
           candidates: [
-            { label: `${hour * 100 + 50}`, quantity: hour * 100 + 50 },
-            { label: `${hour}.5`, quantity: hour + 0.5 },
+            { label: `${hour * 100 + fracHundred}`, quantity: hour * 100 + fracHundred },
+            { label: `${hour}.${fracDecimal}`, quantity: hour + fracVal },
           ],
         };
         repairedTokens.push(marker);

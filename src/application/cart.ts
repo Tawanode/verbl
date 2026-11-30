@@ -28,8 +28,14 @@ export interface CartSnapshot extends Omit<Draft, "items">, Currency {
 
 export type LanguageStep =
   | Exclude<CartAction, { kind: "CANCEL_CART" }>
+  | { kind: "DISCARD_ALL_PENDING"; clarificationIds: string[] }
   | { kind: "PREPARE_CHECKOUT" }
-  | { kind: "QUERY_CART"; queryType: "total" | "item_count" | "item_quantity"; affectedVariantIds: string[]; reasonCode?: string }
+  | {
+      kind: "QUERY_CART";
+      queryType: "total" | "item_count" | "item_quantity" | "item_price";
+      affectedVariantIds: string[];
+      reasonCode?: string;
+    }
   | { kind: "PRINT_INVOICE" }
   | { kind: "START_NEW_BILL" }
   | { kind: "REJECT"; intent: string; reasonCode: string };
@@ -195,6 +201,42 @@ function editVariant(
   repo.putLine(line?.id ?? randomUUID(), variant.variant_id, qtyBase);
 }
 
+function normalizePendingKey(input: string): string {
+  return input.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function samePendingQuantity(a: Quantity | undefined, b: Quantity | undefined): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function findMatchingOpenPending(
+  openPending: CartSnapshot["pending"],
+  reason: string,
+  ids: readonly string[],
+  proposal: PendingProposal,
+): CartSnapshot["pending"][number] | undefined {
+  const sortedIds = [...ids].sort().join(",");
+  const targetPhrase = normalizePendingKey(proposal.phrase);
+  const targetSelector = JSON.stringify(proposal.selector ?? {});
+  return openPending.find((item) => {
+    if (item.kind !== reason) return false;
+    if ([...item.candidateIds].sort().join(",") !== sortedIds) return false;
+    const prev = storedProposal.safeParse(item.proposal);
+    if (!prev.success) return false;
+    const p = prev.data;
+    return (
+      p.intent === proposal.intent &&
+      normalizePendingKey(p.phrase) === targetPhrase &&
+      (p.missingSlot ?? null) === (proposal.missingSlot ?? null) &&
+      (p.reasonCode ?? null) === (proposal.reasonCode ?? null) &&
+      samePendingQuantity(p.quantity, proposal.quantity) &&
+      JSON.stringify(p.selector ?? {}) === targetSelector
+    );
+  });
+}
+
 function apply(
   repo: CartRepository,
   cart: CartSnapshot,
@@ -249,6 +291,16 @@ function apply(
           throw new CommerceError(409, "INACTIVE_VARIANT", "Candidate is no longer active.");
         return { id, revision: variant.revision };
       });
+      const existingPending = findMatchingOpenPending(cart.pending, action.reason, ids, action.proposal);
+      if (existingPending) {
+        return {
+          ...result,
+          intent: action.proposal.intent,
+          status: "ambiguous",
+          reasonCode: action.proposal.reasonCode ?? action.reason,
+          clarificationId: existingPending.id,
+        };
+      }
       const clarificationId = randomUUID();
       repo.putPending(
         clarificationId,
@@ -496,6 +548,22 @@ export function carts(persistence: CartPersistence) {
                 throw new CommerceError(422, "SEPARATE_CHECKOUT", "Request checkout separately.");
               requireBillableCart(cart);
               outcomes.push({ ...outcome, status: "applied" });
+            } else if (step.kind === "DISCARD_ALL_PENDING") {
+              persistence.savepoint(() => {
+                for (const clarificationId of step.clarificationIds) {
+                  const action = cartActionSchema.parse({ kind: "DISCARD_PENDING", clarificationId, clauseIndex });
+                  const result = applyAndRead(repo, cart, money, command.commandId, action, clauseIndex);
+                  cart = result.cart;
+                }
+              });
+              outcomes.push({
+                clauseIndex,
+                intent: "DISCARD_PENDING",
+                status: "applied",
+                reasonCode: `DISCARDED_${step.clarificationIds.length}`,
+                affectedVariantIds: [],
+              });
+              auditKind = clauses.length === 1 ? "DISCARD_PENDING" : "GROUP";
             } else {
               const action = cartActionSchema.parse({ ...step, clauseIndex });
               // Nested SQLite transaction rolls back even errors raised after a line write.

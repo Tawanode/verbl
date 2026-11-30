@@ -126,3 +126,20 @@ Only after Round 2: evaluate actual speech error patterns and latency; improve s
 The roadmap assumes a fresh repo because no working implementation is confirmed. Timeboxes, feature cutoff and optional ordering are proposed engineering decisions; no team size or available hours confirmed. Seven prior specifications define requirements but no implementation tests have been run. Dependency compatibility, live speech, official competition rules, brand clearance and actual performance remain unverified. If time or rules differ, update roadmap explicitly without silently weakening acceptance requirements.
 
 **Next document:** root `AGENTS.md` — mandatory coding-agent workflow, scope constraints, architecture guardrails, commands, testing evidence and change-control policy.
+
+---
+
+## 17. Release candidate completion status (M7.3 — Round 2)
+
+| Milestone | Scope summary | Status |
+|---|---|---|
+| M0 Workspace & Docker | Next.js 16 App Router, TypeScript, SQLite driver, `/api/v1/health`, zero-key `docker-compose.yml` | Verified |
+| M1 Database & Seed Profiles | Drizzle SQLite migrations (`drizzle/`), store isolation, 40 active SKUs across `sweets` and `grocery` | Verified |
+| M2 Commerce Engine | Integer minor currency arithmetic, canonical units, atomic transactional checkout, credit ledger & repayments | Verified |
+| M3–M4 Language Engine & Live Counter | Deterministic EN/HI/HG billing parser, phonetic/fractional recovery, Browser Speech + optional Faster Whisper, text & manual fallbacks | Verified |
+| M5 Management Workspaces | `/overview`, `/inventory`, `/customers`, `/transactions`, `/settings` backed by SQLite | Verified |
+| M6 Conversational Billing & Judge Guide | Read-only cart queries, draft Undo, print/new-bill guards, `/guide` scenarios & isolated `playground-` cart | Verified |
+| M7.1–M7.2.13 Voice Checkout & UX Polish | Multilingual voice checkout (Cash/Digital/Credit + customer creation), universal implicit orders, `F8` toggle, silent checkout, default `COUNT` qty `1`, minimal variant clarification | Verified |
+| M7.3 Safety Audit & Release Engineering | Provenance-gated interim recovery (`Confirm & run` / `Dismiss`, zero auto-execution, provenance preserved, stale-proposal invalidation on store/cart/checkout change + mic stop, no duplicate on late finalized), negative-instruction safety, checkout financial-guard intact, repository hygiene cleanup, fresh isolated Docker verification | Verified on M7.3 release candidate (not committed/pushed); physical microphone after M7.3 unverified |
+
+**Notes & honest uncertainty:** Official hackathon portal rules and external AI-coding policy URLs have not been independently verified against external web sources. Browser Web Speech recognition depends on physical microphone hardware, background shop noise, single selected recognition locale per session (`en-IN` or `hi-IN`), and browser-vendor speech services. Digital/UPI settlement records operator-confirmed receipt only (no bank/gateway verification).

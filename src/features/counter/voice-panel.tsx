@@ -22,6 +22,8 @@ import type { FeedbackMode, VoiceEngineState } from "@/voice/types";
 import type { AsrProviderKind } from "@/voice/switchable-provider";
 import type { CommandDisplay, SpeechServiceInfo, TranscriptEntry } from "./use-counter-workspace";
 import type { WhisperDiagnostics } from "@/voice/faster-whisper-provider";
+import { MicShortcutHint } from "./mic-shortcut-hint";
+import { RecoveredInterimBanner } from "./recovered-interim-banner";
 
 interface VoicePanelProps {
   storeId: string;
@@ -44,6 +46,8 @@ interface VoicePanelProps {
   onSetAsrMode: (mode: AsrProviderKind) => void;
   onInterruptFeedback: () => void;
   onPickAlternative: (text: string) => void;
+  onConfirmRecoveredInterim?: () => void;
+  onDismissRecoveredInterim?: () => void;
   onStartMicTest: () => void;
   onStopMicTest: () => void;
   onSelectAudioDevice: (deviceId: string) => void;
@@ -108,6 +112,8 @@ export function VoicePanel({
   onSetAsrMode,
   onInterruptFeedback,
   onPickAlternative,
+  onConfirmRecoveredInterim,
+  onDismissRecoveredInterim,
   onStartMicTest,
   onStopMicTest,
   onSelectAudioDevice,
@@ -125,6 +131,7 @@ export function VoicePanel({
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!ready || isProcessing || !textDraft.trim()) return;
     void onSubmitText();
   };
 
@@ -255,6 +262,10 @@ export function VoicePanel({
                 : "Speech unavailable — use text input"}
           </p>
 
+          {voice.supported && (
+            <MicShortcutHint active={voice.intendedListening} className="mt-1.5 justify-center" />
+          )}
+
           {/* Truthful signal/activity indicator */}
           {audioSignal.active || captureActive ? (
             <div className="mt-2.5 w-full max-w-[200px] space-y-1">
@@ -292,10 +303,11 @@ export function VoicePanel({
               ? "English (en-IN)"
               : voice.languageMode === "hi"
                 ? "Hindi (hi-IN)"
-                : "Hinglish mode (STT: hi-IN)"} ·{" "}
+                : "Hinglish mode (STT: hi-IN)"}{" "}
+            ·{" "}
             {asrMode === "whisper"
               ? "Local Faster Whisper (in-memory VAD)"
-              : "Browser speech may use vendor services."}
+              : "Browser STT (single locale/session; may use vendor services)"}
           </p>
 
           {speechService?.available && (
@@ -340,8 +352,9 @@ export function VoicePanel({
                 <button
                   key={alt.text}
                   type="button"
+                  disabled={!ready || isProcessing}
                   onClick={() => onPickAlternative(alt.text)}
-                  className="min-h-9 rounded-control border border-control-border bg-surface px-2.5 text-xs font-medium text-foreground hover:bg-primary/25"
+                  className="min-h-9 rounded-control border border-control-border bg-surface px-2.5 text-xs font-medium text-foreground hover:bg-primary/25 disabled:opacity-50"
                 >
                   {alt.text}
                 </button>
@@ -352,11 +365,22 @@ export function VoicePanel({
 
         {/* Live transcript, editable recovery & server acknowledgement */}
         <div className="space-y-2 rounded-card border border-border bg-background p-3.5">
-          {voice.interimTranscript && (
+          {voice.interimTranscript ? (
             <p className="text-xs italic text-muted-foreground" aria-live="off">
               Hearing… {voice.interimTranscript}
             </p>
-          )}
+          ) : voice.diagnostics.bufferedFragment ? (
+            <p className="text-xs italic text-muted-foreground" aria-live="off">
+              Waiting for continuation… {voice.diagnostics.bufferedFragment}
+            </p>
+          ) : null}
+
+          <RecoveredInterimBanner
+            transcript={voice.recoveredInterimTranscript}
+            disabled={!ready || isProcessing}
+            onConfirm={onConfirmRecoveredInterim}
+            onDismiss={onDismissRecoveredInterim}
+          />
 
           <div className="space-y-1">
             <div className="flex items-center justify-between gap-2">
@@ -377,6 +401,14 @@ export function VoicePanel({
             <p className="min-h-5 text-sm text-foreground">
               {lastFinalText || <span className="text-muted-foreground">{command?.source === "touch" ? "Manual cart action" : "No command yet."}</span>}
             </p>
+            {command?.normalized &&
+              lastFinalText &&
+              command.normalized.trim().toLowerCase() !== lastFinalText.trim().toLowerCase() && (
+                <p className="text-xs text-muted-foreground">
+                  Interpreted:{" "}
+                  <span className="font-medium text-foreground">{command.normalized}</span>
+                </p>
+              )}
           </div>
 
           <div className="border-t border-border pt-2" aria-live="polite">
@@ -384,7 +416,15 @@ export function VoicePanel({
               Verbl
             </p>
             <p className="min-h-5 text-sm font-medium text-foreground">
-              {command?.feedback || <span className="font-normal text-muted-foreground">{command?.status === "sending" ? "Processing command…" : "Ready for your order."}</span>}
+              {!ready ? (
+                <span className="font-normal text-muted-foreground">Loading cart…</span>
+              ) : (
+                command?.feedback || (
+                  <span className="font-normal text-muted-foreground">
+                    {command?.status === "sending" ? "Processing command…" : "Ready for your order."}
+                  </span>
+                )
+              )}
             </p>
           </div>
 
@@ -501,13 +541,20 @@ export function VoicePanel({
           {diagnosticsOpen && (
             <dl className="space-y-1 border-t border-border p-3 font-mono text-[11px] text-muted-foreground">
               <div>Provider: <span className="text-foreground">{voice.capabilities.providerName}</span></div>
-              <div>Locale: <span className="text-foreground">{voice.locale}</span> ({voice.languageMode})</div>
-              <div>State: <span className="text-foreground">{voice.state}</span> · Restarts: {voice.restartCount}</div>
+              <div>Locale: <span className="text-foreground">{voice.diagnostics.actualLocale}</span> ({voice.languageMode}) · gen {voice.diagnostics.instanceGeneration}</div>
+              <div>State: <span className="text-foreground">{voice.state}</span> · feedback: {voice.diagnostics.feedbackState} · intended: {String(voice.diagnostics.intendedListening)} · active: {String(voice.diagnostics.recognitionActive)}</div>
               <div>Audio/Speech: {String(voice.audioDetected)} / {String(voice.speechDetected)}</div>
-              <div>Command: {command?.status ?? "idle"} · {command?.elapsedMs ?? "—"} ms</div>
+              <div>Events: interim {voice.diagnostics.interimEventCount} · final {voice.diagnostics.finalEventCount}</div>
+              <div>Last finalized: <span className="text-foreground">{voice.diagnostics.lastFinalizedTranscript || "—"}</span></div>
+              <div>Buffered fragment: {voice.diagnostics.bufferedFragment ?? "none"}</div>
+              <div>Dispatch: <span className="text-foreground">{voice.diagnostics.lastDispatchStatus}</span> · {command?.elapsedMs ?? "—"} ms{voice.diagnostics.lastRejectedReason ? ` · rejected: ${voice.diagnostics.lastRejectedReason}` : ""}</div>
+              <div>Restarts: {voice.diagnostics.restartCount} · reason: {voice.diagnostics.lastRestartReason ?? "—"}</div>
               {command && <div className="break-all">ID {command.id} · generation {command.generation ?? "—"} · utterance {command.utteranceId ?? "—"} · cart version {command.version ?? "—"}</div>}
               {command?.normalized && <div>Normalized command: {command.normalized}</div>}
-              <div>Error code: {voice.errorCategory ?? "none"}</div>
+              <div>Error code: {voice.errorCategory ?? "none"}{voice.diagnostics.lastErrorCode ? ` (raw: ${voice.diagnostics.lastErrorCode}${voice.diagnostics.lastErrorMessage ? ` — ${voice.diagnostics.lastErrorMessage}` : ""})` : ""}</div>
+              <div>Lifecycle: starts {voice.diagnostics.startRequestedCount} · onstart {voice.diagnostics.onstartCount} · audio {voice.diagnostics.onaudiostartCount} · sound {voice.diagnostics.onsoundstartCount} · speech {voice.diagnostics.onspeechstartCount} · onend {voice.diagnostics.onendCount}</div>
+              <div>Context: {voice.diagnostics.interactionContext} (ready: {String(voice.diagnostics.interactionContextReady)}) · term: {voice.diagnostics.terminationReason ?? "—"}</div>
+              <div>Phrase biasing: supported={String(voice.diagnostics.phraseBiasingSupported)} · active={String(voice.diagnostics.phraseBiasingActive)} · {voice.diagnostics.phraseBiasingResult}</div>
               {asrMode === "whisper" && <>
                 <div>Loaded model: {speechService?.modelLoaded ? speechService.model : "pending"} · {speechService?.device ?? "—"} · {speechService?.computeType ?? "—"}</div>
                 <div>Capture: {capture?.audioContextState ?? "idle"} · {capture?.deviceLabel || "—"} · track {capture?.sampleRate ?? "—"} Hz · context {capture?.contextSampleRate ?? "—"} Hz</div>
@@ -583,9 +630,10 @@ export function VoicePanel({
             />
             <button
               type="submit"
-              disabled={isProcessing || !textDraft.trim()}
+              disabled={!ready || isProcessing || !textDraft.trim()}
               aria-label="Send text command"
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control bg-foreground px-3.5 text-sm font-medium text-surface transition-colors hover:bg-[#252C25] disabled:opacity-45"
+              title={!ready ? "Loading cart…" : undefined}
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-control bg-foreground px-3.5 text-sm font-medium text-surface transition-colors hover:bg-[#252C25] disabled:cursor-not-allowed disabled:opacity-45"
             >
               {isProcessing ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -605,9 +653,9 @@ export function VoicePanel({
               <button
                 key={sample}
                 type="button"
-                disabled={isProcessing}
+                disabled={!ready || isProcessing}
                 onClick={() => void onSubmitText(sample)}
-                className="min-h-9 rounded-control border border-border bg-surface-muted px-2.5 py-1 text-left text-xs text-foreground transition-colors hover:border-control-border hover:bg-surface disabled:opacity-50"
+                className="min-h-9 rounded-control border border-border bg-surface-muted px-2.5 py-1 text-left text-xs text-foreground transition-colors hover:border-control-border hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {sample}
               </button>

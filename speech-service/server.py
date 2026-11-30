@@ -1,4 +1,4 @@
-﻿"""Optional local ASR. Audio lives in memory for one bounded request."""
+"""Optional local ASR. Audio lives in memory for one bounded request."""
 
 from __future__ import annotations
 
@@ -66,18 +66,26 @@ def validate_wav_bounds(data: bytes) -> float:
         raise HTTPException(400, "Invalid WAV container.") from exc
 
 
-def language_for(mode: str, locale: str, language: str) -> str:
-    if mode.lower() in ("hi", "hinglish"):
-        return "hi"
-    if mode.lower() == "en":
-        return "en"
-    return "en" if (locale or language).lower().split("-")[0] == "en" else "hi"
+def language_for(mode: str, locale: str, language: str) -> tuple[str | None, bool]:
+    norm_mode = mode.lower().strip()
+    if norm_mode == "en":
+        return ("en", False)
+    if norm_mode == "hi":
+        return ("hi", False)
+    if norm_mode == "hinglish":
+        # Configurable per-segment multilingual autodetection for code-mixed Hinglish audio.
+        if os.environ.get("VERBL_WHISPER_HINGLISH_AUTO", "1") != "0":
+            return (None, True)
+        return ("hi", False)
+    if (locale or "").lower().split("-")[0] == "en" or (language or "").lower().split("-")[0] == "en":
+        return ("en", False)
+    return ("hi", False)
 
 
-def _infer(model, raw, language, prompt):
+def _infer(model, raw, language, multilingual, prompt):
     started = time.perf_counter()
     segments, info = model.transcribe(
-        io.BytesIO(raw), language=language, task="transcribe", initial_prompt=prompt,
+        io.BytesIO(raw), language=language, task="transcribe", multilingual=multilingual, initial_prompt=prompt,
         vad_filter=True,
         vad_parameters={"threshold": 0.45, "min_silence_duration_ms": 260, "speech_pad_ms": 180},
         beam_size=2, best_of=1, temperature=0.0, condition_on_previous_text=False,
@@ -89,7 +97,7 @@ def _infer(model, raw, language, prompt):
     return {
         "text": text, "alternatives": [{"text": text, "confidence": round(max(0, min(1, 1 + avg)), 3)}] if text else [],
         "avgLogProb": round(avg, 3), "language": info.language,
-        "languageProbability": round(info.language_probability, 3), "noSpeech": not text,
+        "languageProbability": round(info.language_probability, 3), "multilingual": multilingual, "noSpeech": not text,
         "reEvaluated": False, "lowConfidenceNumeric": False, "secondaryMs": 0,
         "primaryMs": round((time.perf_counter() - started) * 1000, 1),
     }
@@ -106,11 +114,11 @@ def _worker(channel: Connection):
         list(segments)
         name = os.environ.get("VERBL_WHISPER_MODEL", "medium")
         channel.send({"model": "medium" if name == "auto" else name, "device": model.model.device,
-                      "computeType": model.model.compute_type})
+                      "computeType": model.model.compute_type, "hinglishAutoMultilingual": os.environ.get("VERBL_WHISPER_HINGLISH_AUTO", "1") != "0"})
         while True:
-            raw, language, prompt = channel.recv()
+            raw, language, multilingual, prompt = channel.recv()
             try:
-                result = _infer(model, raw, language, prompt)
+                result = _infer(model, raw, language, multilingual, prompt)
                 channel.send(result)
                 del result
             except Exception as exc:
@@ -150,7 +158,7 @@ class Decoder:
         self.process = self.channel = None
         self.info = {}
 
-    def transcribe(self, raw, language, prompt):
+    def transcribe(self, raw, language, multilingual, prompt):
         if not self.lock.acquire(blocking=False):
             raise HTTPException(503, "Decoder busy. Try again shortly.")
         try:
@@ -160,7 +168,7 @@ class Decoder:
                 self.read_startup()
             if not self.info or "error" in self.info:
                 raise HTTPException(503, "Speech model is loading or unavailable.")
-            self.channel.send((raw, language, prompt))
+            self.channel.send((raw, language, multilingual, prompt))
             if not self.channel.poll(INFERENCE_TIMEOUT_SECONDS):
                 self.close()
                 self.start()
@@ -230,10 +238,10 @@ async def transcribe(request: Request, language: str = Query(default="hi"),
             raise HTTPException(413, "Audio exceeds the 5 MB limit.")
         raw.extend(chunk)
     duration = validate_wav_bounds(raw)
-    lang = language_for(x_verbl_lang_mode, x_verbl_locale, language)
+    lang, multilingual = language_for(x_verbl_lang_mode, x_verbl_locale, language)
     hint = (unquote(x_verbl_prompt) or prompt).strip()[:160] or None
     started = time.perf_counter()
-    result = await run_in_threadpool(decoder.transcribe, raw, lang, hint)
+    result = await run_in_threadpool(decoder.transcribe, raw, lang, multilingual, hint)
     return {**result, "utteranceId": x_verbl_utterance_id[:100],
             "durationMs": round(duration * 1000, 1), "latencyMs": round((time.perf_counter() - started) * 1000, 1)}
 

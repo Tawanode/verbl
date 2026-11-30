@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertCircle, RefreshCw } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { attachMicToggleShortcut } from "@/voice/keyboard-shortcut";
 import { CartWorkspace } from "./cart-workspace";
 import { CheckoutDialog } from "./checkout-dialog";
 import { InvoiceDialog } from "./invoice-dialog";
@@ -14,6 +15,12 @@ export function LiveCounter() {
   const ws = useCounterWorkspace();
   const [manualQuery, setManualQuery] = useState("");
   const storeLocale = ws.activeStore?.locale ?? "en-IN";
+  const { toggleListening } = ws;
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    return attachMicToggleShortcut(window, toggleListening);
+  }, [toggleListening]);
 
   return (
     <AppShell
@@ -92,6 +99,8 @@ export function LiveCounter() {
             onSetAsrMode={ws.setAsrMode}
             onInterruptFeedback={ws.interruptFeedback}
             onPickAlternative={ws.pickConflictAlternative}
+            onConfirmRecoveredInterim={ws.confirmRecoveredInterim}
+            onDismissRecoveredInterim={ws.dismissRecoveredInterim}
             onStartMicTest={ws.startMicTest}
             onStopMicTest={ws.stopMicTest}
             onSelectAudioDevice={ws.selectAudioDevice}
@@ -115,12 +124,22 @@ export function LiveCounter() {
 
       {ws.checkoutOpen && ws.cart && ws.activeStoreId && (
         <CheckoutDialog
+          key={`${ws.activeStoreId}:${ws.cart.id}:${ws.cart.version}`}
           open={ws.checkoutOpen}
           storeId={ws.activeStoreId}
           cartId={ws.cart.id}
           cartVersion={ws.cart.version}
           locale={storeLocale}
           customers={ws.customers}
+          voice={ws.voiceSnapshot}
+          onToggleListening={ws.toggleListening}
+          onInterruptFeedback={ws.interruptFeedback}
+          onConfirmRecoveredInterim={ws.confirmRecoveredInterim}
+          onDismissRecoveredInterim={ws.dismissRecoveredInterim}
+          onRegisterVoiceHandler={ws.registerCheckoutVoiceHandler}
+          onCheckoutReadyChange={ws.setCheckoutVoiceReady}
+          onCheckoutStageChange={ws.setCheckoutInteractionStage}
+          onSubmittingChange={ws.setCheckoutSubmitting}
           onClose={() => ws.setCheckoutOpen(false)}
           onRefreshCart={ws.refreshActiveCart}
           onRefreshCustomers={ws.refreshCustomersAndCatalogue}
@@ -178,6 +197,8 @@ export function LiveCounter() {
         commandError={ws.commandError}
         onToggleListening={ws.toggleListening}
         onInterruptFeedback={ws.interruptFeedback}
+        onConfirmRecoveredInterim={ws.confirmRecoveredInterim}
+        onDismissRecoveredInterim={ws.dismissRecoveredInterim}
         onPostCheckoutCommand={(cmd) => ws.submitTextCommand(cmd)}
       />
     </AppShell>

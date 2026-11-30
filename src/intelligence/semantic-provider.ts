@@ -34,8 +34,8 @@ export class DeterministicGrammarSemanticProvider implements SemanticInterpreter
   readonly id = "deterministic-multilingual-grammar";
   readonly kind = "deterministic_grammar" as const;
 
-  interpret(text: string): SemanticInterpretationResult {
-    const parsed = parseTranscript(text);
+  interpret(text: string, context?: SemanticInterpretationContext): SemanticInterpretationResult {
+    const parsed = parseTranscript(text, context);
     return {
       providerId: this.id,
       normalizedText: parsed.normalizedText,

@@ -5,6 +5,8 @@ import { CheckCircle2, FilePlus2, Mic, MicOff, Printer, Send, VolumeX, X } from 
 import type { Invoice } from "@/application/checkout";
 import type { VoiceControllerSnapshot } from "@/voice/session-controller";
 import { formatBasisQuantity, formatMinorCurrency, formatRateBasis } from "./format";
+import { MicShortcutHint } from "./mic-shortcut-hint";
+import { RecoveredInterimBanner } from "./recovered-interim-banner";
 import type { CommandDisplay } from "./use-counter-workspace";
 
 interface InvoiceDialogProps {
@@ -19,6 +21,8 @@ interface InvoiceDialogProps {
   commandError?: string | null;
   onToggleListening?: () => void;
   onInterruptFeedback?: () => void;
+  onConfirmRecoveredInterim?: () => void;
+  onDismissRecoveredInterim?: () => void;
   onPostCheckoutCommand?: (text: string) => Promise<void>;
   onClose?: () => void;
 }
@@ -35,6 +39,8 @@ export function InvoiceDialog({
   commandError,
   onToggleListening,
   onInterruptFeedback,
+  onConfirmRecoveredInterim,
+  onDismissRecoveredInterim,
   onPostCheckoutCommand,
   onClose,
 }: InvoiceDialogProps) {
@@ -194,43 +200,58 @@ export function InvoiceDialog({
                         : "Paused during checkout (click Resume voice to speak)"}
                     </span>
                   </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Listening only · Voice feedback muted
+                  </p>
+                  <RecoveredInterimBanner
+                    compact
+                    transcript={voice.recoveredInterimTranscript}
+                    disabled={busy}
+                    onConfirm={onConfirmRecoveredInterim}
+                    onDismiss={onDismissRecoveredInterim}
+                  />
                   {lastCommand?.feedback && (
                     <p className="truncate text-muted-foreground">Verbl: {lastCommand.feedback}</p>
                   )}
                 </div>
-                <div className="flex items-center gap-1.5">
-                  {voice.state === "speaking" && onInterruptFeedback && (
-                    <button
-                      type="button"
-                      onClick={onInterruptFeedback}
-                      className="inline-flex min-h-9 items-center gap-1 rounded-control border border-control-border bg-surface px-2.5 font-medium text-foreground"
-                    >
-                      <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Stop speaking</span>
-                    </button>
-                  )}
-                  {onToggleListening && (
-                    <button
-                      type="button"
-                      onClick={onToggleListening}
-                      className={`inline-flex min-h-9 items-center gap-1.5 rounded-control px-3 font-semibold ${
-                        voice.intendedListening
-                          ? "border border-danger/40 bg-danger-bg text-danger"
-                          : "border border-control-border bg-surface text-foreground hover:bg-surface-muted"
-                      }`}
-                    >
-                      {voice.intendedListening ? (
-                        <>
-                          <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Stop listening</span>
-                        </>
-                      ) : (
-                        <>
-                          <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Resume voice</span>
-                        </>
-                      )}
-                    </button>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  <div className="flex items-center gap-1.5">
+                    {voice.state === "speaking" && onInterruptFeedback && (
+                      <button
+                        type="button"
+                        onClick={onInterruptFeedback}
+                        className="inline-flex min-h-9 items-center gap-1 rounded-control border border-control-border bg-surface px-2.5 font-medium text-foreground"
+                      >
+                        <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Stop speaking</span>
+                      </button>
+                    )}
+                    {onToggleListening && (
+                      <button
+                        type="button"
+                        onClick={onToggleListening}
+                        className={`inline-flex min-h-9 items-center gap-1.5 rounded-control px-3 font-semibold ${
+                          voice.intendedListening
+                            ? "border border-danger/40 bg-danger-bg text-danger"
+                            : "border border-control-border bg-surface text-foreground hover:bg-surface-muted"
+                        }`}
+                      >
+                        {voice.intendedListening ? (
+                          <>
+                            <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Stop listening</span>
+                          </>
+                        ) : (
+                          <>
+                            <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Resume voice</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                  {voice.supported && onToggleListening && (
+                    <MicShortcutHint active={voice.intendedListening} compact />
                   )}
                 </div>
               </div>

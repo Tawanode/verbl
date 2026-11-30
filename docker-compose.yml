@@ -2,7 +2,7 @@ services:
   app:
     build: .
     ports:
-      - "127.0.0.1:${VERBL_PORT:-3000}:3000"
+      - "${VERBL_HOST_BIND:-0.0.0.0}:${VERBL_PORT:-3000}:3000"
     environment:
       NODE_ENV: production
       HOSTNAME: 0.0.0.0

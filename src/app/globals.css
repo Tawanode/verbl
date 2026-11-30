@@ -1,4 +1,5 @@
-@import "tailwindcss" source("../");
+@import "tailwindcss";
+@source "../";
 
 @theme {
   --color-background: #F7F8F5;
@@ -76,6 +77,12 @@ body {
   .animate-verbl-ring,
   .animate-verbl-bar {
     animation: none;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .desktop-shortcut-hint {
+    display: none !important;
   }
 }
 

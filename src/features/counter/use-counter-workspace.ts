@@ -10,11 +10,21 @@ import {
   type AudioSignalSnapshot,
 } from "@/voice/audio-diagnostics";
 import { BrowserFeedbackProvider } from "@/voice/speech-feedback";
-import { VoiceSessionController, type VoiceControllerSnapshot, type DispatchCommandInput } from "@/voice/session-controller";
+import {
+  VoiceSessionController,
+  type DispatchCommandInput,
+  type DispatchCommandOutcome,
+  type VoiceControllerSnapshot,
+} from "@/voice/session-controller";
 import type { WhisperDiagnostics } from "@/voice/faster-whisper-provider";
 import { SwitchableSpeechProvider, type AsrProviderKind } from "@/voice/switchable-provider";
 import { buildWhisperCataloguePrompt } from "@/voice/whisper-context";
-import type { FeedbackMode, SpeechLocale, VoiceLanguageMode } from "@/voice/types";
+import {
+  isExecutableProvenance,
+  type FeedbackMode,
+  type SpeechLocale,
+  type VoiceLanguageMode,
+} from "@/voice/types";
 import { getDefaultSemanticProvider } from "@/intelligence/semantic-provider";
 import {
   getStoredActiveStoreId,
@@ -61,6 +71,14 @@ export interface CommandDisplay {
   elapsedMs?: number;
 }
 
+function formatNewBillFeedback(languageMode: VoiceLanguageMode, utterance: string): string {
+  const hasDev = /[\u0900-\u097F]/u.test(utterance);
+  if (languageMode === "hi" || (languageMode === "hinglish" && hasDev)) {
+    return "नया बिल शुरू हो गया है। अगला ऑर्डर बताइए।";
+  }
+  return "New bill started. Ready for your next order.";
+}
+
 export function useCounterWorkspace() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [stores, setStores] = useState<Store[]>([]);
@@ -91,12 +109,24 @@ export function useCounterWorkspace() {
   });
   const cartRef = useRef<CartSnapshot | null>(null);
   const catalogueRef = useRef<CatalogueEntry[]>([]);
+  const activeClarificationIdRef = useRef<string | null>(null);
   const completedInvoiceRef = useRef<Invoice | null>(null);
   const newBillLockRef = useRef(false);
+  const checkoutOpenRef = useRef(false);
+  const loadingRef = useRef(loading);
+  const switchingStoreRef = useRef(switchingStore);
+  const workspaceErrorRef = useRef<string | null>(workspaceError);
+  const checkoutSubmittingRef = useRef(false);
+  const checkoutVoiceHandlerRef = useRef<
+    ((input: DispatchCommandInput) => Promise<DispatchCommandOutcome>) | null
+  >(null);
   const postActionRef = useRef<{
-    startNewBill: () => Promise<void>;
+    startNewBill: (options?: {
+      preserveListening?: boolean;
+      announceFeedback?: string;
+    }) => Promise<boolean>;
     requestPrintInvoice: (inv: Invoice | null) => void;
-  }>({ startNewBill: async () => undefined, requestPrintInvoice: () => undefined });
+  }>({ startNewBill: async () => false, requestPrintInvoice: () => undefined });
 
   useEffect(() => {
     cartRef.current = cart;
@@ -109,6 +139,18 @@ export function useCounterWorkspace() {
   useEffect(() => {
     catalogueRef.current = catalogue;
   }, [catalogue]);
+
+  useEffect(() => {
+    loadingRef.current = loading;
+  }, [loading]);
+
+  useEffect(() => {
+    switchingStoreRef.current = switchingStore;
+  }, [switchingStore]);
+
+  useEffect(() => {
+    workspaceErrorRef.current = workspaceError;
+  }, [workspaceError]);
 
   const mutationChainRef = useRef<Promise<unknown>>(Promise.resolve());
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -123,6 +165,7 @@ export function useCounterWorkspace() {
 
   const [voiceSnapshot, setVoiceSnapshot] = useState<VoiceControllerSnapshot>({
     state: "idle",
+    interactionContext: "CART_BILLING",
     supported: false,
     ttsSupported: false,
     capabilities: {
@@ -134,11 +177,14 @@ export function useCounterWorkspace() {
     },
     feedbackMode: "essential",
     muted: false,
+    feedbackMutedForContext: false,
     languageMode: "hinglish",
     locale: "hi-IN",
     audioDetected: false,
     speechDetected: false,
     interimTranscript: "",
+    recoveredInterimTranscript: null,
+    recoveredInterimReason: null,
     lastFinalTranscript: "",
     lastAlternatives: [],
     conflictAlternatives: [],
@@ -148,6 +194,36 @@ export function useCounterWorkspace() {
     restartCount: 0,
     lastLatencyMs: null,
     intendedListening: false,
+    diagnostics: {
+      startRequestedCount: 0,
+      actualLocale: "hi-IN",
+      instanceGeneration: 0,
+      onstartCount: 0,
+      onaudiostartCount: 0,
+      onsoundstartCount: 0,
+      onspeechstartCount: 0,
+      onendCount: 0,
+      interimEventCount: 0,
+      finalEventCount: 0,
+      lastFinalizedTranscript: "",
+      lastDispatchStatus: "idle",
+      lastDispatchProvenance: null,
+      bufferedFragment: null,
+      lastRejectedReason: null,
+      feedbackState: "idle",
+      lastRestartReason: null,
+      intendedListening: false,
+      recognitionActive: false,
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      restartCount: 0,
+      terminationReason: null,
+      phraseBiasingSupported: false,
+      phraseBiasingActive: false,
+      phraseBiasingResult: "inactive",
+      interactionContext: "CART_BILLING",
+      interactionContextReady: true,
+    },
   });
 
   const [audioSignal, setAudioSignal] = useState<AudioSignalSnapshot>({
@@ -215,6 +291,12 @@ export function useCounterWorkspace() {
         return fresh;
       }
 
+      const openPendingIds = new Set(candidateCart.pending.map((p) => p.id));
+      if (!activeClarificationIdRef.current || !openPendingIds.has(activeClarificationIdRef.current)) {
+        const nextConfirmable = candidateCart.pending.find((p) => p.candidateIds.length === 1);
+        activeClarificationIdRef.current = nextConfirmable?.id ?? candidateCart.pending[0]?.id ?? null;
+      }
+
       cartRef.current = candidateCart;
       setCart(candidateCart);
       controllerRef.current?.setContext(
@@ -260,15 +342,24 @@ export function useCounterWorkspace() {
         if (
           current.storeId !== captured.storeId ||
           current.cartId !== captured.cartId ||
-          current.epoch !== captured.epoch || !currentSession()
+          current.epoch !== captured.epoch ||
+          !currentSession()
         ) {
+          if (source === "text") {
+            setCommandError("Active store or cart changed before submission — please try again.");
+          }
           return { accepted: false };
         }
         const liveCart = cartRef.current;
-        if (!liveCart || liveCart.id !== captured.cartId) {
+        if (!liveCart || !captured.cartId || liveCart.id !== captured.cartId) {
+          if (source === "text" || currentSession()) {
+            setCommandError("Active cart is not ready yet — please wait for loading to finish.");
+          }
           return { accepted: false };
         }
 
+        const languageMode: VoiceLanguageMode =
+          options?.languageMode ?? controllerRef.current?.getSnapshot().languageMode ?? "hinglish";
         const activeInv = completedInvoiceRef.current;
         if (activeInv) {
           const interp = getDefaultSemanticProvider().interpret(text, {
@@ -278,7 +369,10 @@ export function useCounterWorkspace() {
           });
           const primaryClause = !("then" in interp) ? interp.clauses[0] : undefined;
           if (primaryClause?.kind === "PRINT_INVOICE") {
-            const fb = `Invoice ${activeInv.invoiceNumber} ready to print.`;
+            const fb =
+              languageMode === "hi"
+                ? `इनवॉइस ${activeInv.invoiceNumber} प्रिंट के लिए तैयार है।`
+                : `Invoice ${activeInv.invoiceNumber} ready to print.`;
             postActionRef.current.requestPrintInvoice(activeInv);
             setCommandError(null);
             setLastCommand({ ...entry, status: "completed", feedback: fb });
@@ -296,11 +390,13 @@ export function useCounterWorkspace() {
             };
           }
           if (primaryClause?.kind === "START_NEW_BILL") {
-            const fb = "नया बिल शुरू कर दिया है। Started a new bill.";
-            await postActionRef.current.startNewBill();
+            const fb = formatNewBillFeedback(languageMode, text);
+            const started = await postActionRef.current.startNewBill({
+              preserveListening: Boolean(options),
+            });
+            if (!started) return { accepted: false };
             setCommandError(null);
             setLastCommand({ ...entry, status: "completed", feedback: fb });
-            if (!options) controllerRef.current?.speakOutcome(fb, false);
             return {
               accepted: true,
               response: {
@@ -313,7 +409,10 @@ export function useCounterWorkspace() {
               },
             };
           }
-          const lockedMsg = `Sale ${activeInv.invoiceNumber} is committed and locked. Say 'Print receipt' or 'Start a new bill'.`;
+          const lockedMsg =
+            languageMode === "hi"
+              ? `बिक्री ${activeInv.invoiceNumber} पूरी हो चुकी है। 'रसीद प्रिंट कर दो' या 'नया बिल बनाओ' बोलें।`
+              : `Sale ${activeInv.invoiceNumber} is committed and locked. Say 'Print receipt' or 'Start a new bill'.`;
           setCommandError(lockedMsg);
           setLastCommand({ ...entry, status: "failed", feedback: lockedMsg });
           return { accepted: false };
@@ -331,6 +430,9 @@ export function useCounterWorkspace() {
             expectedVersion: liveCart.version,
             text,
             locale,
+            ...(activeClarificationIdRef.current
+              ? { activeClarificationId: activeClarificationIdRef.current }
+              : {}),
           });
 
           const stillSame =
@@ -377,8 +479,11 @@ export function useCounterWorkspace() {
               (o) => o.intent === "PREPARE_CHECKOUT" && o.status === "applied",
             )
           ) {
-            controllerRef.current?.stop();
+            checkoutOpenRef.current = true;
             setCheckoutOpen(true);
+            controllerRef.current?.setInteractionContext("CHECKOUT_REVIEW", {
+              ready: Boolean(captured.storeId && captured.cartId),
+            });
           } else if (result.clientAction?.kind === "PRINT_INVOICE") {
             const committed = await counterApi.invoice(
               captured.storeId,
@@ -390,6 +495,24 @@ export function useCounterWorkspace() {
               postActionRef.current.requestPrintInvoice(committed);
             }
             if (!options) controllerRef.current?.speakOutcome(result.feedback, false);
+          } else if (result.clientAction?.kind === "START_NEW_BILL") {
+            const fb = formatNewBillFeedback(languageMode, text);
+            const started = await postActionRef.current.startNewBill({
+              preserveListening: Boolean(options),
+              announceFeedback: options ? fb : undefined,
+            });
+            if (started) {
+              setCommandError(null);
+              setLastCommand({
+                ...entry,
+                feedback: fb,
+                status: "completed",
+                version: 0,
+                normalized: result.diagnostics?.normalizedTranscript,
+                elapsedMs: Math.round(performance.now() - startedAt),
+              });
+              if (!options) controllerRef.current?.speakOutcome(fb, false);
+            }
           } else if (result.clientAction?.kind === "PROMPT_NEW_BILL") {
             setNewBillPromptOpen(true);
             if (!options) controllerRef.current?.speakOutcome(result.feedback, true);
@@ -440,8 +563,37 @@ export function useCounterWorkspace() {
       feedbackProvider: feedback,
       onChange: setVoiceSnapshot,
       onDispatch: async (input) => {
+        if (!isExecutableProvenance(input.provenance)) {
+          return {
+            accepted: false,
+            hasPendingClarifications: false,
+            requiresAttention: false,
+            rejectedReason: "unfinalized_interim_blocked",
+          };
+        }
+        if (
+          input.interactionContext === "CHECKOUT_REVIEW" ||
+          input.interactionContext === "CHECKOUT_CONFIRMATION"
+        ) {
+          if (!checkoutOpenRef.current || !checkoutVoiceHandlerRef.current) {
+            return {
+              accepted: false,
+              hasPendingClarifications: false,
+              requiresAttention: false,
+            };
+          }
+          return checkoutVoiceHandlerRef.current(input);
+        }
+        if (checkoutOpenRef.current && input.interactionContext === "CART_BILLING") {
+          return {
+            accepted: false,
+            hasPendingClarifications: false,
+            requiresAttention: false,
+          };
+        }
         const res = await executeTextOrVoiceCommand(input.text, "voice", input);
         const outcomes = res.response?.outcomes ?? [];
+        const rejectedOutcome = outcomes.find((o) => o.status === "rejected");
         const hasPending = (res.response?.pendingClarifications.length ?? 0) > 0;
         const requiresAttention =
           !res.accepted || hasPending || outcomes.some((o) => o.status !== "applied");
@@ -450,6 +602,9 @@ export function useCounterWorkspace() {
           hasPendingClarifications: hasPending,
           requiresAttention,
           feedbackText: res.response?.feedback,
+          ...(rejectedOutcome
+            ? { rejectedReason: rejectedOutcome.reasonCode ?? res.response?.feedback ?? "rejected" }
+            : {}),
         };
       },
     });
@@ -528,6 +683,8 @@ export function useCounterWorkspace() {
     setLastCommand(null);
     setHistory([]);
     setHighlightedVariantIds([]);
+    checkoutOpenRef.current = false;
+    activeClarificationIdRef.current = null;
     setCheckoutOpen(false);
     setManualOpen(false);
     setCompletedInvoice(null);
@@ -672,12 +829,16 @@ export function useCounterWorkspace() {
         setCommandError("Enter a billing command before submitting.");
         return;
       }
+      if (!cartRef.current || !contextRef.current.cartId || loading || switchingStore) {
+        setCommandError("Cart is still loading — please wait until the active cart is ready.");
+        return;
+      }
       const res = await executeTextOrVoiceCommand(raw, "text");
       if (res.accepted && overrideText === undefined) {
         setTextDraft("");
       }
     },
-    [executeTextOrVoiceCommand, textDraft],
+    [executeTextOrVoiceCommand, loading, switchingStore, textDraft],
   );
 
   const requestPrintInvoice = useCallback((inv: Invoice | null) => {
@@ -694,36 +855,65 @@ export function useCounterWorkspace() {
     }
   }, []);
 
+  const startNewBillInternal = useCallback(
+    async (options?: {
+      preserveListening?: boolean;
+      announceFeedback?: string;
+    }): Promise<boolean> => {
+      const storeId = contextRef.current.storeId;
+      if (!storeId || newBillLockRef.current) return false;
+      newBillLockRef.current = true;
+      const shouldPreserveListening = Boolean(
+        options?.preserveListening && controllerRef.current?.getSnapshot().intendedListening,
+      );
+      if (!shouldPreserveListening) {
+        controllerRef.current?.stop();
+      }
+      setBusyAction(true);
+      setCommandError(null);
+      setNewBillPromptOpen(false);
+      setPrintStatusMessage(null);
+      try {
+        const freshCart = await counterApi.createCart(storeId);
+        const stillListeningAtCompletion = Boolean(
+          shouldPreserveListening && controllerRef.current?.getSnapshot().intendedListening,
+        );
+        const epoch = contextRef.current.epoch + 1;
+        contextRef.current = { storeId, cartId: freshCart.id, epoch };
+        cartRef.current = freshCart;
+        completedInvoiceRef.current = null;
+        activeClarificationIdRef.current = null;
+        setCart(freshCart);
+        setCompletedInvoice(null);
+        setCheckoutOpen(false);
+        setLastCommand(null);
+        setHistory([]);
+        controllerRef.current?.setContext(storeId, freshCart.id, false, catalogueRef.current, freshCart);
+        if (stillListeningAtCompletion) {
+          await controllerRef.current?.start();
+          if (options?.announceFeedback) {
+            controllerRef.current?.speakOutcome(options.announceFeedback, false);
+          }
+        }
+        const latestCustomers = await counterApi.customers(storeId);
+        if (contextRef.current.storeId === storeId) {
+          setCustomers(latestCustomers);
+        }
+        return true;
+      } catch (err) {
+        setCommandError(err instanceof Error ? err.message : "Unable to start a new bill.");
+        return false;
+      } finally {
+        newBillLockRef.current = false;
+        setBusyAction(false);
+      }
+    },
+    [],
+  );
+
   const startNewBill = useCallback(async () => {
-    const storeId = contextRef.current.storeId;
-    if (!storeId || newBillLockRef.current) return;
-    newBillLockRef.current = true;
-    controllerRef.current?.stop();
-    setBusyAction(true);
-    setCommandError(null);
-    setNewBillPromptOpen(false);
-    setPrintStatusMessage(null);
-    try {
-      const freshCart = await counterApi.createCart(storeId);
-      const epoch = contextRef.current.epoch + 1;
-      contextRef.current = { storeId, cartId: freshCart.id, epoch };
-      cartRef.current = freshCart;
-      completedInvoiceRef.current = null;
-      setCart(freshCart);
-      setCompletedInvoice(null);
-      setCheckoutOpen(false);
-      setLastCommand(null);
-      setHistory([]);
-      controllerRef.current?.setContext(storeId, freshCart.id, false, catalogueRef.current, freshCart);
-      const latestCustomers = await counterApi.customers(storeId);
-      setCustomers(latestCustomers);
-    } catch (err) {
-      setCommandError(err instanceof Error ? err.message : "Unable to start a new bill.");
-    } finally {
-      newBillLockRef.current = false;
-      setBusyAction(false);
-    }
-  }, []);
+    await startNewBillInternal();
+  }, [startNewBillInternal]);
 
   const refreshCustomersAndCatalogue = useCallback(async () => {
     const storeId = contextRef.current.storeId;
@@ -749,8 +939,37 @@ export function useCounterWorkspace() {
   }, [runStructuredActions, startNewBill]);
 
   useEffect(() => {
-    postActionRef.current = { startNewBill, requestPrintInvoice };
-  }, [startNewBill, requestPrintInvoice]);
+    postActionRef.current = { startNewBill: startNewBillInternal, requestPrintInvoice };
+  }, [startNewBillInternal, requestPrintInvoice]);
+
+  const toggleListening = useCallback(() => {
+    const controller = controllerRef.current;
+    if (!controller) return;
+    if (controller.getSnapshot().intendedListening) {
+      controller.stop();
+      return;
+    }
+    if (
+      !cartRef.current ||
+      !contextRef.current.cartId ||
+      loadingRef.current ||
+      switchingStoreRef.current ||
+      workspaceErrorRef.current
+    ) {
+      setCommandError("Cart is still loading — wait for it to finish before starting voice billing.");
+      return;
+    }
+    if (checkoutSubmittingRef.current) {
+      return;
+    }
+    setCommandError(null);
+    audioMonitorRef.current?.stopTest();
+    void controller.start();
+  }, []);
+
+  const setCheckoutSubmitting = useCallback((busy: boolean) => {
+    checkoutSubmittingRef.current = busy;
+  }, []);
 
   const activeStore = useMemo(
     () => stores.find((s) => s.id === activeStoreId) ?? null,
@@ -777,9 +996,34 @@ export function useCounterWorkspace() {
     setTextDraft,
     checkoutOpen,
     setCheckoutOpen: (open: boolean) => {
-      if (open) controllerRef.current?.stop();
+      checkoutOpenRef.current = open;
       setCheckoutOpen(open);
+      if (open) {
+        controllerRef.current?.setInteractionContext("CHECKOUT_REVIEW", {
+          ready: Boolean(contextRef.current.storeId && contextRef.current.cartId),
+        });
+      } else if (!completedInvoiceRef.current) {
+        controllerRef.current?.setInteractionContext("CART_BILLING", { ready: true });
+      }
     },
+    registerCheckoutVoiceHandler: (
+      handler: ((input: DispatchCommandInput) => Promise<DispatchCommandOutcome>) | null,
+    ) => {
+      checkoutVoiceHandlerRef.current = handler;
+    },
+    setCheckoutVoiceReady: (ready: boolean) => {
+      if (!checkoutOpenRef.current) return;
+      if (ready) {
+        controllerRef.current?.markInteractionContextReady();
+      } else {
+        controllerRef.current?.setInteractionContext("CHECKOUT_REVIEW", { ready: false });
+      }
+    },
+    setCheckoutInteractionStage: (stage: "CHECKOUT_REVIEW" | "CHECKOUT_CONFIRMATION") => {
+      if (!checkoutOpenRef.current) return;
+      controllerRef.current?.setInteractionContext(stage);
+    },
+    setCheckoutSubmitting,
     manualOpen,
     setManualOpen,
     completedInvoice,
@@ -788,8 +1032,24 @@ export function useCounterWorkspace() {
       setCompletedInvoice(invoice);
       setPrintStatusMessage(null);
       if (invoice) {
+        checkoutOpenRef.current = false;
         setCheckoutOpen(false);
+        controllerRef.current?.setInteractionContext("SALE_COMPLETED", { ready: true });
+        const lang = controllerRef.current?.getSnapshot().languageMode ?? "en";
+        const saleMsg =
+          lang === "hi"
+            ? `बिक्री पूरी हो गई है। इनवॉइस ${invoice.invoiceNumber} तैयार है।`
+            : `Sale completed. Invoice ${invoice.invoiceNumber} is ready.`;
+        setLastCommand((prev) => ({
+          id: invoice.id,
+          source: prev?.source ?? "voice",
+          text: prev?.text ?? "Confirm sale",
+          feedback: saleMsg,
+          status: "completed",
+        }));
         await refreshCustomersAndCatalogue();
+      } else {
+        controllerRef.current?.setInteractionContext("CART_BILLING", { ready: true });
       }
     },
     newBillPromptOpen,
@@ -801,6 +1061,7 @@ export function useCounterWorkspace() {
       completedInvoiceRef.current = null;
       setCompletedInvoice(null);
       setPrintStatusMessage(null);
+      controllerRef.current?.setInteractionContext("CART_BILLING", { ready: true });
     },
     voiceSnapshot,
     asrMode,
@@ -815,16 +1076,7 @@ export function useCounterWorkspace() {
       if (controllerRef.current) setVoiceSnapshot(controllerRef.current.getSnapshot());
     },
     audioSignal,
-    toggleListening: () => {
-      if (!controllerRef.current) return;
-      if (voiceSnapshot.intendedListening) {
-        controllerRef.current.stop();
-      } else {
-        setCommandError(null);
-        audioMonitorRef.current?.stopTest();
-        void controllerRef.current.start();
-      }
-    },
+    toggleListening,
     stopListening: () => controllerRef.current?.stop(),
     setLanguageMode: (mode: VoiceLanguageMode) => {
       controllerRef.current?.setLanguageMode(mode);
@@ -835,7 +1087,21 @@ export function useCounterWorkspace() {
       setStoredVoicePreferences({ feedbackMode: mode });
     },
     interruptFeedback: () => controllerRef.current?.interruptFeedback(),
-    pickConflictAlternative: (text: string) => controllerRef.current?.pickConflictAlternative(text),
+    pickConflictAlternative: (text: string) => {
+      if (!cartRef.current || !contextRef.current.cartId || loading || switchingStore) {
+        setCommandError("Cart is still loading — wait for it to finish before confirming.");
+        return;
+      }
+      controllerRef.current?.pickConflictAlternative(text);
+    },
+    confirmRecoveredInterim: () => {
+      if (!cartRef.current || !contextRef.current.cartId || loading || switchingStore) {
+        setCommandError("Cart is still loading — wait for it to finish before confirming.");
+        return;
+      }
+      controllerRef.current?.confirmRecoveredInterim();
+    },
+    dismissRecoveredInterim: () => controllerRef.current?.dismissRecoveredInterim(),
     refreshAudioCapabilities: () => audioMonitorRef.current?.refreshCapabilities(),
     startMicTest: () => audioMonitorRef.current?.startTest(),
     stopMicTest: () => audioMonitorRef.current?.stopTest(),

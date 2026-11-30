@@ -55,7 +55,7 @@ async function say(store: Store, text: string) {
 }
 
 it("X39 requires explicit confirmation for fuzzy suggestions before billing", async () => {
-  const fuzzy = await say("sweets", "please add 500 gram kaju katlee");
+  const fuzzy = await say("sweets", "please add 500 gram kaju katly");
   expect(fuzzy.outcomes[0]).toMatchObject({
     intent: "ADD_ITEM",
     status: "ambiguous",

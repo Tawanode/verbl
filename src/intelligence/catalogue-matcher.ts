@@ -2,6 +2,7 @@ import Fuse from "fuse.js";
 import type { CatalogueEntry } from "../application/repositories";
 import type { TargetSelector } from "./contracts";
 import { canonicalCrossScriptKey, normalizeCatalogueKey } from "./normalizer";
+import { parseUnitToken, unitDimension } from "./units";
 
 export type MatchResult =
   | { kind: "EXACT"; entry: CatalogueEntry }
@@ -23,14 +24,16 @@ const CROSS_SCRIPT_EQUIVALENTS: Record<string, string> = {
   "motichoor ke laddu": "motichoor laddu",
   "motichoor ladoo": "motichoor laddu",
   "motichur ladoo": "motichoor laddu",
-  "laddoo": "motichoor laddu",
-  "ladoo": "motichoor laddu",
-  "laddu": "motichoor laddu",
+  "besan ladoo": "besan laddu",
+  "besan ke laddu": "besan laddu",
+  "besan ke ladoo": "besan laddu",
   "samosa": "samosa",
   "samose": "samosa",
   "samoson": "samosa",
   "rasmalai": "rasmalai box",
   "rasmalai boks": "rasmalai box",
+  "rasmalai dabba": "rasmalai box",
+  "rasmalai dibba": "rasmalai box",
   "gulab jamun": "gulab jamun",
   "jalebi": "jalebi",
   "jalebiya": "jalebi",
@@ -49,14 +52,131 @@ const CROSS_SCRIPT_EQUIVALENTS: Record<string, string> = {
   "chawal": "chawal",
   "basmati chaval": "basmati rice",
   "basmati chawal": "basmati rice",
+  "basmati rais": "basmati rice",
+  "rais": "rice",
   "tel": "oil",
   "sarson ka tel": "oil",
+  "ol": "oil",
+  "ayal": "oil",
   "chini": "cheeni",
   "cheeni": "cheeni",
   "shakkar": "cheeni",
+  "shugar": "sugar",
+  "bred": "bread",
+  "biskit": "biscuit",
+  "biskut": "biscuit",
+  "batar": "butter",
+  "solt": "salt",
+  "ti": "tea",
+  "sop": "soap",
+  "vhit flor": "wheat flour",
+  "vheat flor": "wheat flour",
+  "ditarjant": "detergent",
+  "ditarjenta": "detergent",
   "dudh": "milk",
   "doodh": "milk",
 };
+
+const CONTROLLED_INGREDIENT_SYNONYMS: Record<string, string> = {
+  cashew: "kaju",
+  burfi: "barfi",
+  ladoo: "laddu",
+  laddoo: "laddu",
+  ladu: "laddu",
+};
+
+/**
+ * Computes conservative spaced and spaceless Indian-English pronunciation keys for
+ * multi-character catalogue phrases (e.g. "kaju kathli" / "cashew katli" /
+ * "moti choor ladoo" / "rass malai" / "gulab jamoon").
+ * Keeps weak truncations (e.g. "muti") and genuine spelling mismatches distinct.
+ */
+function controlledPronunciationKeys(raw: string): { spaced: string; joined?: string } | null {
+  const cross = canonicalCrossScriptKey(raw);
+  if (!cross) return null;
+  const cleanedTokens = cross
+    .replace(/(?:^|\s)(of|the|ki|ke|ka)(?=\s|$)/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((tok) => CONTROLLED_INGREDIENT_SYNONYMS[tok] ?? tok)
+    .map((tok) =>
+      tok
+        .replace(/qu/g, "kv")
+        .replace(/x/g, "ks")
+        .replace(/ck/g, "k")
+        .replace(/c(?=[eiy])/g, "s")
+        .replace(/c/g, "k")
+        .replace(/z/g, "j")
+        .replace(/^([bcdfghjklmnpqrstvwxz]+)a([bcdfghjklmnpqrstvwxz])e$/g, "$1e$2")
+        .replace(/ate$/g, "et")
+        .replace(/ice$/g, "ais")
+        .replace(/^([bcdfghjklmnpqrstvwxz]{1,3})y$/g, "$1ai")
+        .replace(/ui/g, "u")
+        .replace(/oa/g, "o")
+        .replace(/ph/g, "f")
+        .replace(/bh/g, "b")
+        .replace(/th/g, "t")
+        .replace(/dh/g, "d")
+        .replace(/kh/g, "k")
+        .replace(/gh/g, "g")
+        .replace(/jh/g, "j")
+        .replace(/sh/g, "s")
+        .replace(/w/g, "v")
+        .replace(/aa/g, "a")
+        .replace(/ee/g, "i")
+        .replace(/oo/g, "u")
+        .replace(/au/g, "o")
+        .replace(/([bcdfgjklmnpqrstvwxyz])\1+/g, "$1")
+        .replace(/([bcdfgjklmnpqrstvwxz])a([klmnprt])/g, "$1$2"),
+    )
+    .filter(Boolean);
+
+  if (cleanedTokens.length === 0) return null;
+  const spaced = cleanedTokens.join(" ");
+  const joinedCandidate = cleanedTokens.join("");
+  if (joinedCandidate.length < 5) return null;
+  const allowJoined = cleanedTokens.length === 1 || cleanedTokens.every((t) => t.length >= 3);
+  return {
+    spaced,
+    ...(allowJoined ? { joined: joinedCandidate } : {}),
+  };
+}
+
+function entryControlledPhoneticKeys(entry: CatalogueEntry): { spaced: Set<string>; joined: Set<string> } {
+  const spaced = new Set<string>();
+  const joined = new Set<string>();
+  const add = (raw: string) => {
+    const keys = controlledPronunciationKeys(raw);
+    if (!keys) return;
+    spaced.add(keys.spaced);
+    if (keys.joined) joined.add(keys.joined);
+  };
+  add(entry.name);
+  add(entry.label);
+  for (const alias of entry.aliases) {
+    add(alias.alias);
+  }
+  return { spaced, joined };
+}
+
+/**
+ * Conservative English plural singularization for exact catalogue lookup only
+ * (e.g. "samosas" -> "samosa", "boxes" -> "box") without weakening fuzzy typo guards.
+ */
+function conservativeSingularizePhrase(phrase: string): string | undefined {
+  const parts = phrase.split(" ").filter(Boolean);
+  if (parts.length === 0) return undefined;
+  const last = parts[parts.length - 1];
+  if (!/^[a-z]{4,}$/.test(last) || /(ss|us)$/.test(last)) return undefined;
+  let singular: string | undefined;
+  if (/(x|ch|sh|s|z)es$/.test(last) && last.length >= 5) {
+    singular = last.slice(0, -2);
+  } else if (last.endsWith("s")) {
+    singular = last.slice(0, -1);
+  }
+  if (!singular) return undefined;
+  return [...parts.slice(0, -1), singular].join(" ");
+}
 
 export function canonicalKeysForPhrase(phrase: string, unitHint?: string): string[] {
   const base = normalizeCatalogueKey(phrase);
@@ -69,34 +189,56 @@ export function canonicalKeysForPhrase(phrase: string, unitHint?: string): strin
     .trim();
   if (withoutConnectors) variants.add(withoutConnectors);
 
-  if (unitHint) {
-    const unitLower = unitHint.toLowerCase();
-    variants.add(`${base} ${unitLower}`);
-    if (withoutConnectors) variants.add(`${withoutConnectors} ${unitLower}`);
-  }
+  // Conservative English plural singularization for unambiguous exact lookup
+  const singularBase = conservativeSingularizePhrase(base);
+  if (singularBase) variants.add(singularBase);
+  const singularNoConn = withoutConnectors ? conservativeSingularizePhrase(withoutConnectors) : undefined;
+  if (singularNoConn) variants.add(singularNoConn);
 
   // Only apply Devanagari transliteration & controlled phonetic map when Devanagari
   // script or an exact known Hinglish equivalent exists, so genuine typos like
   // "kaju katlee" remain fuzzy-matched for confirmation.
+  const crossKeys: string[] = [];
   const hasDevanagari = /[\u0900-\u097F]/u.test(base);
   if (hasDevanagari) {
     const transliterated = canonicalCrossScriptKey(base);
     if (transliterated) {
       variants.add(transliterated);
+      crossKeys.push(transliterated);
       const mapped = CROSS_SCRIPT_EQUIVALENTS[transliterated];
-      if (mapped) variants.add(mapped);
+      if (mapped) {
+        variants.add(mapped);
+        crossKeys.push(mapped);
+      }
     }
     if (withoutConnectors) {
       const translitNoConn = canonicalCrossScriptKey(withoutConnectors);
       if (translitNoConn) {
         variants.add(translitNoConn);
+        crossKeys.push(translitNoConn);
         const mapped = CROSS_SCRIPT_EQUIVALENTS[translitNoConn];
-        if (mapped) variants.add(mapped);
+        if (mapped) {
+          variants.add(mapped);
+          crossKeys.push(mapped);
+        }
       }
     }
   } else {
     const mapped = CROSS_SCRIPT_EQUIVALENTS[base] ?? CROSS_SCRIPT_EQUIVALENTS[withoutConnectors];
-    if (mapped) variants.add(mapped);
+    if (mapped) {
+      variants.add(mapped);
+      crossKeys.push(mapped);
+    }
+  }
+
+  if (unitHint) {
+    const unitLower = unitHint.toLowerCase();
+    variants.add(`${base} ${unitLower}`);
+    if (withoutConnectors) variants.add(`${withoutConnectors} ${unitLower}`);
+    if (singularBase) variants.add(`${singularBase} ${unitLower}`);
+    for (const key of crossKeys) {
+      variants.add(`${key} ${unitLower}`);
+    }
   }
 
   return [...variants];
@@ -128,7 +270,19 @@ export function phraseMatchesCatalogueEntry(
   if (entry.sku.toLowerCase() === key) return true;
   const candidateKeys = canonicalKeysForPhrase(phrase, unitHint);
   const entryKeys = entryExactKeys(entry);
-  return candidateKeys.some((candidate) => entryKeys.has(candidate));
+  if (candidateKeys.some((candidate) => entryKeys.has(candidate))) return true;
+
+  const entryPronKeys = entryControlledPhoneticKeys(entry);
+  const pronVariants = [
+    phrase,
+    ...(conservativeSingularizePhrase(key) ? [conservativeSingularizePhrase(key)!] : []),
+    ...(unitHint ? [`${phrase} ${unitHint}`] : []),
+  ];
+  return pronVariants.some((cand) => {
+    const qKeys = controlledPronunciationKeys(cand);
+    if (!qKeys) return false;
+    return entryPronKeys.spaced.has(qKeys.spaced) || Boolean(qKeys.joined && entryPronKeys.joined.has(qKeys.joined));
+  });
 }
 
 function matchesSelector(entry: CatalogueEntry, selector?: TargetSelector): boolean {
@@ -190,6 +344,42 @@ function uniqueByVariant(entries: readonly CatalogueEntry[]): CatalogueEntry[] {
   return unique;
 }
 
+function resolveMatchedPool(
+  pool: readonly CatalogueEntry[],
+  selector?: TargetSelector,
+  unitHint?: string,
+): MatchResult {
+  const filtered = pool.filter((entry) => matchesSelector(entry, selector));
+  if (filtered.length === 1) {
+    return { kind: "EXACT", entry: filtered[0] };
+  }
+  if (filtered.length > 1) {
+    if (unitHint) {
+      const dim = unitDimension(unitHint);
+      const unitLower = unitHint.toLowerCase();
+      const unitCompatible = filtered.filter((entry) => {
+        if (dim && entry.dimension !== dim) return false;
+        if (
+          entry.dimension === "COUNT" &&
+          unitLower !== "piece" &&
+          entry.displayUnit.toLowerCase() !== unitLower
+        ) {
+          return false;
+        }
+        return true;
+      });
+      if (unitCompatible.length === 1) {
+        return { kind: "EXACT", entry: unitCompatible[0] };
+      }
+      if (unitCompatible.length > 1) {
+        return { kind: "AMBIGUOUS", candidates: sortDeterministically(unitCompatible) };
+      }
+    }
+    return { kind: "AMBIGUOUS", candidates: sortDeterministically(filtered) };
+  }
+  return { kind: "NO_MATCHING_VARIANT" };
+}
+
 export function matchCatalogue(
   phrase: string,
   catalogue: readonly CatalogueEntry[],
@@ -218,14 +408,54 @@ export function matchCatalogue(
   );
 
   if (exactPool.length > 0) {
-    const filtered = exactPool.filter((entry) => matchesSelector(entry, selector));
-    if (filtered.length === 1) {
-      return { kind: "EXACT", entry: filtered[0] };
+    return resolveMatchedPool(exactPool, selector, unitHint);
+  }
+
+  // 3a. Universal trailing COUNT packaging-unit fallback (e.g. "रसमलाई का डब्बा" -> "रसमलाई" + "box")
+  const connectorTrimmedParts = key
+    .replace(/(?:^|\s)(ki|ke|ka|की|के|का)(?=\s|$)/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (connectorTrimmedParts.length >= 2) {
+    const trailingUnit = parseUnitToken(connectorTrimmedParts[connectorTrimmedParts.length - 1]);
+    if (trailingUnit && unitDimension(trailingUnit) === "COUNT") {
+      const stem = connectorTrimmedParts.slice(0, -1).join(" ");
+      const stemKeys = canonicalKeysForPhrase(stem, trailingUnit);
+      const stemPool = uniqueByVariant(
+        catalogue.filter((entry) => {
+          if (entry.dimension !== "COUNT") return false;
+          const keys = entryExactKeys(entry);
+          return stemKeys.some((candidateKey) => keys.has(candidateKey));
+        }),
+      );
+      if (stemPool.length > 0) {
+        return resolveMatchedPool(stemPool, selector, unitHint ?? trailingUnit);
+      }
     }
-    if (filtered.length > 1) {
-      return { kind: "AMBIGUOUS", candidates: sortDeterministically(filtered) };
+  }
+
+  // 3b. Controlled regional pronunciation equivalence (unique unambiguous resolution only)
+  const phraseVariantsForPhonetics = [
+    phrase,
+    ...(conservativeSingularizePhrase(key) ? [conservativeSingularizePhrase(key)!] : []),
+    ...(unitHint ? [`${phrase} ${unitHint}`] : []),
+  ];
+  const pronunciationMatches: CatalogueEntry[] = [];
+  for (const cand of phraseVariantsForPhonetics) {
+    const qKeys = controlledPronunciationKeys(cand);
+    if (!qKeys) continue;
+    for (const entry of catalogue) {
+      const eKeys = entryControlledPhoneticKeys(entry);
+      if (eKeys.spaced.has(qKeys.spaced) || (qKeys.joined && eKeys.joined.has(qKeys.joined))) {
+        pronunciationMatches.push(entry);
+      }
     }
-    return { kind: "NO_MATCHING_VARIANT" };
+  }
+  const uniquePronPool = uniqueByVariant(pronunciationMatches);
+  if (uniquePronPool.length > 0) {
+    return resolveMatchedPool(uniquePronPool, selector, unitHint);
   }
 
   // 4. Fuzzy candidate matching via Fuse.js (requires explicit operator confirmation)
@@ -260,9 +490,17 @@ export function matchCatalogue(
         bestByVariant.set(entry.variantId, { entry, score });
       }
     }
+    const unitDim = unitHint ? unitDimension(unitHint) : undefined;
     const ranked = [...bestByVariant.values()]
       .sort((a, b) => {
-        if (a.score !== b.score) return a.score - b.score;
+        const scoreDiff = a.score - b.score;
+        if (Math.abs(scoreDiff) > 0.05) return scoreDiff;
+        if (unitDim) {
+          const aCompat = a.entry.dimension === unitDim ? 0 : 1;
+          const bCompat = b.entry.dimension === unitDim ? 0 : 1;
+          if (aCompat !== bCompat) return aCompat - bCompat;
+        }
+        if (scoreDiff !== 0) return scoreDiff;
         const labelCmp = a.entry.label.localeCompare(b.entry.label);
         if (labelCmp !== 0) return labelCmp;
         return a.entry.variantId.localeCompare(b.entry.variantId);

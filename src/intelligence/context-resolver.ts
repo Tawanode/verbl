@@ -159,7 +159,7 @@ function matchPendingByPhrase(
 ): CartSnapshot["pending"] {
   const key = normalizeCatalogueKey(phrase);
   if (!key) return [];
-  return cart.pending.filter((pending) => {
+  const direct = cart.pending.filter((pending) => {
     const parsed = storedProposal.safeParse(pending.proposal);
     if (!parsed.success) return false;
     if (normalizeCatalogueKey(parsed.data.phrase) === key) return true;
@@ -169,6 +169,20 @@ function matchPendingByPhrase(
       return phraseMatchesCatalogueEntry(phrase, entry);
     });
   });
+  if (direct.length > 0 || key.length < 4) return direct;
+
+  // Allow clear word-level/prefix reference to a suggested product name (e.g. "Confirm Motichoor")
+  const words = key.split(/\s+/).filter(Boolean);
+  return cart.pending.filter((pending) =>
+    pending.candidateIds.some((id) => {
+      const entry = catalogueById.get(id);
+      if (!entry) return false;
+      const entryTokens = normalizeCatalogueKey(`${entry.name} ${entry.label}`).split(/\s+/);
+      return words.every((w) =>
+        entryTokens.some((et) => et === w || (w.length >= 4 && et.startsWith(w))),
+      );
+    }),
+  );
 }
 
 function resolvePendingSelection(
@@ -177,6 +191,9 @@ function resolvePendingSelection(
   selector: TargetSelector,
   phrase?: string,
   contextualRef?: ContextualRefKind,
+  suppliedUnit?: string,
+  optionIndex?: number,
+  activeClarificationId?: string | null,
 ): LanguageStep {
   if (!cart.pending.length) {
     return {
@@ -186,27 +203,108 @@ function resolvePendingSelection(
     };
   }
 
-  if (contextualRef === "confirm_pending" && !phrase && Object.keys(selector).length === 0) {
-    const confirmable = cart.pending.filter((p) => {
-      const parsed = storedProposal.safeParse(p.proposal);
-      return (
-        parsed.success &&
-        p.candidateIds.length === 1 &&
-        (parsed.data.missingSlot === "TARGET" || parsed.data.reasonCode === "FUZZY_MATCH")
-      );
-    });
-    if (confirmable.length === 1) {
+  const singleCandidateConfirmables = cart.pending.filter((p) => {
+    const parsed = storedProposal.safeParse(p.proposal);
+    return (
+      parsed.success &&
+      p.candidateIds.length === 1 &&
+      (parsed.data.missingSlot === "TARGET" || parsed.data.reasonCode === "FUZZY_MATCH")
+    );
+  });
+
+  if (optionIndex !== undefined && optionIndex >= 1 && !phrase && Object.keys(selector).length === 0) {
+    if (cart.pending.length === 1 && cart.pending[0].candidateIds.length >= optionIndex) {
       return {
         kind: "RESOLVE_VARIANT",
-        clarificationId: confirmable[0].id,
-        variantId: confirmable[0].candidateIds[0],
+        clarificationId: cart.pending[0].id,
+        variantId: cart.pending[0].candidateIds[optionIndex - 1],
+      };
+    }
+    if (singleCandidateConfirmables.length >= optionIndex) {
+      const picked = singleCandidateConfirmables[optionIndex - 1];
+      return {
+        kind: "RESOLVE_VARIANT",
+        clarificationId: picked.id,
+        variantId: picked.candidateIds[0],
+      };
+    }
+    return {
+      kind: "REJECT",
+      intent: "RESOLVE_VARIANT",
+      reasonCode: "NO_MATCHING_PENDING",
+    };
+  }
+
+  if (contextualRef === "confirm_pending" && !phrase && Object.keys(selector).length === 0) {
+    if (singleCandidateConfirmables.length === 1) {
+      return {
+        kind: "RESOLVE_VARIANT",
+        clarificationId: singleCandidateConfirmables[0].id,
+        variantId: singleCandidateConfirmables[0].candidateIds[0],
+      };
+    }
+    if (singleCandidateConfirmables.length > 1) {
+      if (activeClarificationId) {
+        const focused = singleCandidateConfirmables.find((p) => p.id === activeClarificationId);
+        if (focused) {
+          return {
+            kind: "RESOLVE_VARIANT",
+            clarificationId: focused.id,
+            variantId: focused.candidateIds[0],
+          };
+        }
+      }
+      return {
+        kind: "REJECT",
+        intent: "RESOLVE_VARIANT",
+        reasonCode: "AMBIGUOUS_TARGET",
+      };
+    }
+    if (cart.pending.some((p) => p.candidateIds.length > 1)) {
+      return {
+        kind: "REJECT",
+        intent: "RESOLVE_VARIANT",
+        reasonCode: "AMBIGUOUS_TARGET",
       };
     }
     return {
       kind: "REJECT",
       intent: "NO_ACTION",
-      reasonCode: confirmable.length > 1 ? "AMBIGUOUS_TARGET" : "NO_ACTION",
+      reasonCode: "NO_ACTION",
     };
+  }
+
+  // Resolve open UNIT slot clarification when operator supplies a unit ("kg", "grams", "किलो")
+  if (suppliedUnit && !phrase && Object.keys(selector).length === 0) {
+    const unitPending = cart.pending.filter((p) => {
+      const parsed = storedProposal.safeParse(p.proposal);
+      return parsed.success && parsed.data.missingSlot === "UNIT";
+    });
+    if (unitPending.length === 1) {
+      const parsed = storedProposal.safeParse(unitPending[0].proposal);
+      if (parsed.success && unitPending[0].candidateIds.length === 1) {
+        const variantId = unitPending[0].candidateIds[0];
+        const entry = catalogueById.get(variantId);
+        const baseQty =
+          parsed.data.quantity ??
+          parsed.data.repairOptions?.[0]?.quantity;
+        if (entry && baseQty) {
+          const qtyValue = "value" in baseQty ? { value: baseQty.value, unit: suppliedUnit } : { numerator: baseQty.numerator, denominator: baseQty.denominator, unit: suppliedUnit };
+          const qty = qtyValue;
+          try {
+            normalizeQuantity(entry.dimension, qty, entry.displayUnit);
+            return {
+              kind: "RESOLVE_VARIANT",
+              clarificationId: unitPending[0].id,
+              variantId,
+              quantity: qty,
+            };
+          } catch {
+            return { kind: "REJECT", intent: "RESOLVE_VARIANT", reasonCode: "INVALID_UNIT" };
+          }
+        }
+      }
+    }
   }
 
   // First check open NUMBER_CONFIRM or MISSING_QUANTITY pending items if bare integer selector arrives (e.g. "7", "850")
@@ -398,6 +496,7 @@ export function resolveClauseToStep(
   cart: CartSnapshot,
   previous: readonly Outcome[],
   focusVariantId: string | null = null,
+  activeClarificationId: string | null = null,
 ): LanguageStep {
   const catalogueById = new Map(catalogue.map((entry) => [entry.variantId, entry]));
 
@@ -409,6 +508,25 @@ export function resolveClauseToStep(
       return { kind: "PREPARE_CHECKOUT" };
 
     case "QUERY_CART": {
+      if (clause.queryType === "item_price") {
+        const match = matchCatalogue(clause.phrase ?? "", catalogue, clause.selector);
+        if (match.kind === "EXACT") {
+          return { kind: "QUERY_CART", queryType: "item_price", affectedVariantIds: [match.entry.variantId] };
+        }
+        if (match.kind === "AMBIGUOUS" || match.kind === "FUZZY") {
+          return {
+            kind: "QUERY_CART",
+            queryType: "item_price",
+            affectedVariantIds: match.candidates.slice(0, 3).map((c) => c.variantId),
+          };
+        }
+        return {
+          kind: "QUERY_CART",
+          queryType: "item_price",
+          affectedVariantIds: [],
+          reasonCode: "UNKNOWN_PRODUCT",
+        };
+      }
       if (clause.queryType !== "item_quantity") {
         return { kind: "QUERY_CART", queryType: clause.queryType, affectedVariantIds: [] };
       }
@@ -444,17 +562,33 @@ export function resolveClauseToStep(
       if (!cart.pending.length) {
         return { kind: "REJECT", intent: "DISCARD_PENDING", reasonCode: "NO_PENDING_CLARIFICATION" };
       }
+      if (clause.targetActive) {
+        const focused = activeClarificationId
+          ? cart.pending.find((p) => p.id === activeClarificationId)
+          : cart.pending[0];
+        const chosen = focused ?? cart.pending[0];
+        return { kind: "DISCARD_PENDING", clarificationId: chosen.id };
+      }
+      if (clause.discardAll && !clause.phrase) {
+        if (cart.pending.length === 1) {
+          return { kind: "DISCARD_PENDING", clarificationId: cart.pending[0].id };
+        }
+        return { kind: "DISCARD_ALL_PENDING", clarificationIds: cart.pending.map((p) => p.id) };
+      }
       const target = clause.phrase
         ? matchPendingByPhrase(clause.phrase, cart, catalogueById)
         : cart.pending;
-      if (target.length !== 1) {
-        return {
-          kind: "REJECT",
-          intent: "DISCARD_PENDING",
-          reasonCode: target.length === 0 ? "NO_MATCHING_PENDING" : "AMBIGUOUS_TARGET",
-        };
+      if (target.length === 1) {
+        return { kind: "DISCARD_PENDING", clarificationId: target[0].id };
       }
-      return { kind: "DISCARD_PENDING", clarificationId: target[0].id };
+      if (target.length > 1 && clause.discardAll) {
+        return { kind: "DISCARD_ALL_PENDING", clarificationIds: target.map((p) => p.id) };
+      }
+      return {
+        kind: "REJECT",
+        intent: "DISCARD_PENDING",
+        reasonCode: target.length === 0 ? "NO_MATCHING_PENDING" : "AMBIGUOUS_TARGET",
+      };
     }
 
     case "RESOLVE_VARIANT":
@@ -464,6 +598,9 @@ export function resolveClauseToStep(
         clause.selector,
         clause.phrase,
         clause.contextualRef,
+        clause.unit,
+        clause.optionIndex,
+        activeClarificationId,
       );
 
     case "PROVIDE_QUANTITY": {
@@ -474,7 +611,9 @@ export function resolveClauseToStep(
         const parsed = storedProposal.safeParse(p.proposal);
         return (
           parsed.success &&
-          (parsed.data.missingSlot === "QUANTITY" || parsed.data.missingSlot === "NUMBER_CONFIRM")
+          (parsed.data.missingSlot === "QUANTITY" ||
+            parsed.data.missingSlot === "NUMBER_CONFIRM" ||
+            parsed.data.missingSlot === "UNIT")
         );
       });
       if (awaitingQty.length === 0) {
@@ -793,6 +932,40 @@ export function resolveClauseToStep(
         };
       }
 
+      // 0b. Incomplete add command with quantity + unit but missing product ("Add one kilogram of", "एक किलो डाल दो")
+      if (
+        clause.hasOrderCue &&
+        (!clause.phrase || isNonProductGrammaticalPhrase(clause.phrase)) &&
+        clause.quantity?.ok &&
+        clause.unit
+      ) {
+        const dim = unitDimension(clause.unit);
+        let compatible = dim
+          ? catalogue.filter((c) => c.dimension === dim)
+          : [...catalogue];
+        if (dim === "COUNT") {
+          const exactCountUnit = compatible.filter((c) => c.displayUnit === clause.unit);
+          if (exactCountUnit.length > 0) compatible = exactCountUnit;
+        }
+        const candidates = compatible.slice(0, 40);
+        if (candidates.length > 0) {
+          return {
+            kind: "PENDING_CLARIFICATION",
+            reason: "AMBIGUOUS_TARGET",
+            proposal: {
+              intent: "ADD_ITEM",
+              phrase: clause.raw,
+              quantity: toDomainQuantity(clause.quantity, clause.unit),
+              missingSlot: "PRODUCT",
+              unitHint: clause.unit,
+              reasonCode: "MISSING_PRODUCT",
+            },
+            candidateIds: candidates.map((c) => c.variantId),
+          };
+        }
+        return { kind: "REJECT", intent: "ADD_ITEM", reasonCode: "MISSING_PRODUCT" };
+      }
+
       // 1. Check if a bare product reply ("काजू कतली") fills an open MISSING_PRODUCT or TARGET slot
       if (!clause.quantity && !clause.uncertainNumber && cart.pending.length > 0) {
         const missingProdPending = cart.pending.filter((p) => {
@@ -913,9 +1086,25 @@ export function resolveClauseToStep(
         return { kind: "REJECT", intent: "ADD_ITEM", reasonCode: "PRICE_OVERRIDE_NOT_ALLOWED" };
       }
 
-      // Missing quantity on an exact product ("काजू कतली डाल दो") -> ask "कितनी?" & keep slot!
+      // Missing quantity: default single-unit COUNT products to 1; retain quantity clarification for MASS/VOLUME/LENGTH.
       if (!clause.quantity) {
         if (match.kind === "EXACT") {
+          if (match.entry.dimension === "COUNT") {
+            if (clause.unit) {
+              const unitLower = clause.unit.toLowerCase();
+              if (
+                unitDimension(clause.unit) !== "COUNT" ||
+                (unitLower !== "piece" && unitLower !== match.entry.displayUnit.toLowerCase())
+              ) {
+                return { kind: "REJECT", intent: "ADD_ITEM", reasonCode: "INVALID_UNIT" };
+              }
+            }
+            return {
+              kind: "ADD_ITEM",
+              variantId: match.entry.variantId,
+              quantity: { numerator: 1, denominator: 1, unit: match.entry.displayUnit },
+            };
+          }
           return {
             kind: "PENDING_CLARIFICATION",
             reason: "OTHER",
@@ -927,6 +1116,31 @@ export function resolveClauseToStep(
               reasonCode: "MISSING_QUANTITY",
             },
             candidateIds: [match.entry.variantId],
+          };
+        }
+        if (
+          (match.kind === "AMBIGUOUS" || match.kind === "FUZZY") &&
+          match.candidates.length > 0 &&
+          match.candidates.every((c) => c.dimension === "COUNT")
+        ) {
+          if (clause.unit && unitDimension(clause.unit) !== "COUNT") {
+            return { kind: "REJECT", intent: "ADD_ITEM", reasonCode: "INVALID_UNIT" };
+          }
+          return {
+            kind: "PENDING_CLARIFICATION",
+            reason: match.kind === "AMBIGUOUS" ? "AMBIGUOUS_SKU" : "OTHER",
+            proposal: {
+              intent: "ADD_ITEM",
+              phrase: clause.phrase,
+              quantity: {
+                numerator: 1,
+                denominator: 1,
+                unit: clause.unit ?? match.candidates[0].displayUnit,
+              },
+              ...(clause.selector ? { selector: clause.selector } : {}),
+              reasonCode: match.kind === "AMBIGUOUS" ? "AMBIGUOUS_SKU" : "FUZZY_MATCH",
+            },
+            candidateIds: match.candidates.map((c) => c.variantId),
           };
         }
         return { kind: "REJECT", intent: "ADD_ITEM", reasonCode: "INVALID_QUANTITY" };
@@ -955,6 +1169,38 @@ export function resolveClauseToStep(
       const entry = match.entry;
       const unit = clause.unit ?? (entry.dimension === "COUNT" ? entry.displayUnit : undefined);
       if (!unit) {
+        if (clause.quantity.ok) {
+          const val = Number((clause.quantity.value.numerator / clause.quantity.value.denominator).toFixed(3));
+          const repairOptions =
+            entry.dimension === "MASS"
+              ? [
+                  { label: `${val} kg`, quantity: { ...clause.quantity.value, unit: "kg" } },
+                  { label: `${val} gram`, quantity: { ...clause.quantity.value, unit: "g" } },
+                ]
+              : entry.dimension === "VOLUME"
+                ? [
+                    { label: `${val} L`, quantity: { ...clause.quantity.value, unit: "L" } },
+                    { label: `${val} mL`, quantity: { ...clause.quantity.value, unit: "mL" } },
+                  ]
+                : entry.dimension === "LENGTH"
+                  ? [
+                      { label: `${val} m`, quantity: { ...clause.quantity.value, unit: "m" } },
+                      { label: `${val} cm`, quantity: { ...clause.quantity.value, unit: "cm" } },
+                    ]
+                  : undefined;
+          return {
+            kind: "PENDING_CLARIFICATION",
+            reason: "INVALID_UNIT",
+            proposal: {
+              intent: "ADD_ITEM",
+              phrase: entry.label,
+              missingSlot: "UNIT",
+              ...(repairOptions ? { repairOptions } : {}),
+              reasonCode: "INVALID_UNIT",
+            },
+            candidateIds: [entry.variantId],
+          };
+        }
         return { kind: "REJECT", intent: "ADD_ITEM", reasonCode: "INVALID_UNIT" };
       }
 

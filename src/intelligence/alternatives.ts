@@ -6,7 +6,7 @@ import { normalizeCommand } from "./normalizer";
 import { isNumberToken } from "./numbers";
 import { parseTranscript } from "./parser";
 import { generatePhoneticRecoveryCandidates, hasCheckoutPhoneticEvidence } from "./phonetic-recovery";
-import { parseUnitToken } from "./units";
+import { parseUnitToken, unitDimension } from "./units";
 
 export interface RecognitionAlternative {
   text: string;
@@ -40,6 +40,23 @@ function evaluateClause(
       if (!cart || cart.pending.length === 0) {
         return { score: 0, fingerprint: `RESOLVE_NO_PENDING` };
       }
+      if (
+        clause.contextualRef === "confirm_pending" &&
+        !clause.phrase &&
+        Object.keys(clause.selector).length === 0
+      ) {
+        const confirmables = cart.pending.filter((p) => {
+          if (p.candidateIds.length !== 1 || !p.proposal || typeof p.proposal !== "object") {
+            return false;
+          }
+          const prop = p.proposal as { missingSlot?: string; reasonCode?: string };
+          return prop.missingSlot === "TARGET" || prop.reasonCode === "FUZZY_MATCH";
+        });
+        if (confirmables.length === 1) {
+          return { score: 4, fingerprint: `RESOLVE:${confirmables[0].candidateIds[0]}` };
+        }
+        return { score: 0, fingerprint: "RESOLVE_NOT_APPLICABLE" };
+      }
       const matches = cart.pending.flatMap((p) => {
         const entries = p.candidateIds
           .map((id) => catalogue.find((c) => c.variantId === id))
@@ -64,6 +81,19 @@ function evaluateClause(
         };
       }
       if (m.kind === "EXACT") {
+        const entryDim = m.entry.dimension.toUpperCase() === "WEIGHT" ? "MASS" : m.entry.dimension.toUpperCase();
+        const unitCompat =
+          !clause.unit ||
+          (unitDimension(clause.unit) === entryDim &&
+            (entryDim !== "COUNT" ||
+              clause.unit === "piece" ||
+              clause.unit.toLowerCase() === m.entry.displayUnit.toLowerCase()));
+        if (!unitCompat) {
+          return {
+            score: 1,
+            fingerprint: `BAD_UNIT:${m.entry.variantId}:${qtyKey}:${clause.unit}`,
+          };
+        }
         const hasQty = clause.quantity?.ok ? 1 : 0;
         return {
           score: hasQty ? 4 : 2,
@@ -139,21 +169,40 @@ function evaluateTranscript(
   catalogue: readonly CatalogueEntry[],
   cart: CartSnapshot | null,
 ) {
-  const parsed = parseTranscript(text);
+  const parsed = parseTranscript(text, { catalogue });
   if (parsed.tooManyClauses || parsed.clauses.length === 0) {
-    return { mayRecover: false, intents: "", allResolved: false, key: "INVALID" };
+    return {
+      mayRecover: false,
+      intents: "",
+      clauseQtyKeys: [] as string[],
+      clauseScores: [] as number[],
+      totalScore: 0,
+      allResolved: false,
+      key: "INVALID",
+    };
   }
   const sigs = parsed.clauses.map((c) => evaluateClause(c, catalogue, cart));
+  const clauseScores = sigs.map((s) => s.score);
+  const clauseQtyKeys = parsed.clauses.map((c) => {
+    if ("quantity" in c && c.quantity?.ok) {
+      return `${c.quantity.value.numerator}/${c.quantity.value.denominator}:${c.unit ?? ""}`;
+    }
+    return "unit" in c && c.unit ? `:${c.unit}` : "none";
+  });
   const allResolved = sigs.every((s) => s.score >= 3);
   return {
-    mayRecover: parsed.clauses.every((c) => {
+    mayRecover: parsed.clauses.every((c, idx) => {
       if (c.kind === "ADD_ITEM") return Boolean(c.hasOrderCue || c.uncertainNumber);
+      if (c.kind === "RESOLVE_VARIANT" && clauseScores[idx] === 0) return false;
       if (c.kind !== "REJECT") return true;
       // A damaged quantity + unit can still anchor a catalogue correction.
       const tokens = c.raw.split(" ");
       return c.intent === "ADD_ITEM" && tokens.some(isNumberToken) && tokens.some((t) => parseUnitToken(t));
     }),
     intents: parsed.clauses.map(intentFamily).join("|"),
+    clauseQtyKeys,
+    clauseScores,
+    totalScore: clauseScores.reduce((acc, s) => acc + s, 0),
     allResolved,
     key: sigs.map((s) => s.fingerprint).join("|"),
   };
@@ -269,6 +318,36 @@ export function selectBestTranscriptAlternative(
     };
   }
 
+  // Multi-clause partial recovery: if primary still has another fuzzy/unresolved clause (e.g. "muti"),
+  // prefer a raw STT alternative that strictly improves >= 1 clause cleanly without changing quantity,
+  // unit, or operation on any clause and without disagreeing with other improved alternatives.
+  if (!primaryEval.allResolved && scored.length > 1) {
+    const partialImproved = scored.filter((item) => {
+      const e = item.eval;
+      if (e.intents !== primaryEval.intents) return false;
+      if (e.clauseQtyKeys.length !== primaryEval.clauseQtyKeys.length) return false;
+      if (e.clauseQtyKeys.some((qk, idx) => qk !== primaryEval.clauseQtyKeys[idx])) return false;
+      if (e.clauseScores.some((sc, idx) => sc < primaryEval.clauseScores[idx])) return false;
+      return e.totalScore > primaryEval.totalScore;
+    });
+    if (partialImproved.length >= 1) {
+      const topScore = Math.max(...partialImproved.map((i) => i.eval.totalScore));
+      const topTier = partialImproved.filter((i) => i.eval.totalScore === topScore);
+      const distinctTopKeys = new Set(topTier.map((i) => i.eval.key));
+      if (distinctTopKeys.size > 1) {
+        return {
+          status: "conflict",
+          candidates: topTier.map((i) => i.alt).slice(0, 3),
+        };
+      }
+      return {
+        status: "selected",
+        text: topTier[0].alt.text,
+        reason: "alternative_matched",
+      };
+    }
+  }
+
   return { status: "selected", text: primary.text, reason: "primary" };
 }
 
@@ -293,9 +372,24 @@ export function isLikelyIncompleteFragment(
   if (
     last === "aur" ||
     last === "and" ||
+    last === "of" ||
+    last === "for" ||
+    last === "with" ||
+    last === "to" ||
+    last === "का" ||
+    last === "के" ||
+    last === "की" ||
     last === "और" ||
     last === "add" ||
     last === "daalo" ||
+    last === "remove" ||
+    last === "delete" ||
+    last === "make" ||
+    last === "prepare" ||
+    last === "change" ||
+    last === "update" ||
+    last === "reduce" ||
+    last === "give" ||
     last === "में" ||
     last === "से" ||
     last === "mein" ||
@@ -306,8 +400,7 @@ export function isLikelyIncompleteFragment(
     last === "डाल" ||
     last === "निकाल" ||
     last === "कर" ||
-    last === "bill" ||
-    last === "बिल"
+    (tokens.length === 1 && (last === "bill" || last === "बिल"))
   ) {
     return true;
   }
@@ -333,9 +426,62 @@ export function isLikelyIncompleteFragment(
     return true;
   }
 
-  const parsed = parseTranscript(trimmed);
+  const parsed = parseTranscript(trimmed, { catalogue });
   if (parsed.clauses.length === 1) {
     const c = parsed.clauses[0];
+    if (
+      c.kind === "PREPARE_CHECKOUT" ||
+      c.kind === "START_NEW_BILL" ||
+      c.kind === "PRINT_INVOICE" ||
+      c.kind === "QUERY_CART" ||
+      c.kind === "UNDO" ||
+      c.kind === "DISCARD_PENDING"
+    ) {
+      return false;
+    }
+    if (
+      !hasPending &&
+      (c.kind === "ADD_ITEM" ||
+        c.kind === "DECREMENT_QUANTITY" ||
+        c.kind === "INCREMENT_QUANTITY" ||
+        c.kind === "REMOVE_ITEM") &&
+      !c.phrase.trim() &&
+      !c.contextualRef
+    ) {
+      return true;
+    }
+    if (
+      !hasPending &&
+      c.kind === "SET_QUANTITY" &&
+      !c.quantity &&
+      !c.halfOfCurrent &&
+      !c.scaleMultiplier
+    ) {
+      return true;
+    }
+    if (
+      !hasPending &&
+      c.kind === "REJECT" &&
+      c.reasonCode === "INVALID_QUANTITY" &&
+      tokens.length >= 2 &&
+      (tokens[0].text === "make" ||
+        tokens[0].text === "set" ||
+        tokens[0].text === "change" ||
+        tokens[0].text === "reduce" ||
+        tokens[0].text === "update")
+    ) {
+      const targetPhrase = tokens
+        .slice(1)
+        .filter((t) => t.text !== "the" && t.text !== "a" && t.text !== "an")
+        .map((t) => t.text)
+        .join(" ");
+      if (targetPhrase) {
+        const m = matchCatalogue(targetPhrase, catalogue);
+        if (m.kind === "EXACT" || m.kind === "AMBIGUOUS") {
+          return true;
+        }
+      }
+    }
     // Standalone number+unit with no product ("750 gram", "साढ़े सात सौ ग्राम") when no slot awaits quantity
     if (
       !hasPending &&
@@ -352,7 +498,7 @@ export function isLikelyIncompleteFragment(
     // Product with no quantity when it's not a pending clarification resolution
     if (c.kind === "ADD_ITEM" && !c.quantity && !c.selector && !hasPending) {
       const m = matchCatalogue(c.phrase, catalogue);
-      if (m.kind === "EXACT" || m.kind === "AMBIGUOUS") {
+      if (m.kind === "EXACT" && m.entry.dimension !== "COUNT") {
         return true;
       }
     }

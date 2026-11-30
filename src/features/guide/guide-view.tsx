@@ -52,7 +52,7 @@ const SWEETS_SCENARIOS: GuidedScenario[] = [
   {
     id: "scenario-d",
     title: "Scenario D — Fractional deduction",
-    initialState: "From a prepared 2,075 g Kaju Katli quantity (+ 4 Samosas)",
+    initialState: "Follows Scenario C (4 Samosas + 1,225 g Kaju Katli)",
     expectedDefault: "Removes 775 g -> Remaining Kaju Katli: 1,300 g (₹1,360.00)",
     steps: [
       { id: "d0", label: "Prepare +850 g (to reach 2,075 g)", command: "साढ़े आठ सौ ग्राम काजू कतली डाल दो" },
@@ -64,7 +64,7 @@ const SWEETS_SCENARIOS: GuidedScenario[] = [
     title: "Scenario E — Compound operations",
     initialState: "Starts from 4 Samosas in cart",
     expectedDefault: "Adds 4 and removes 2 -> Final quantity: 6 Samosas",
-    steps: [{ id: "e1", label: "Compound +4 / -2", command: "चार समोसे और डाल दो और दो हटा देना" }],
+    steps: [{ id: "e1", label: "Compound +4 / -2", command: "चार समोसे और डाल दो और दो समोसे हटा दो" }],
   },
   {
     id: "scenario-f",
@@ -78,20 +78,46 @@ const SWEETS_SCENARIOS: GuidedScenario[] = [
       { id: "f4", label: "Prepare checkout review", command: "चलो अब बिल बना दो" },
     ],
   },
+  {
+    id: "scenario-g-en",
+    title: "Scenario G — English billing & default COUNT quantity",
+    initialState: "Starts from an empty Sweet shop cart",
+    expectedDefault: "1 Samosa (₹15) + 1 L Lassi (₹100) -> halve Lassi (500 mL = ₹50) -> Total ₹65.00",
+    steps: [
+      { id: "sge1", label: "Default 1 Samosa (no qty needed)", command: "Samosa" },
+      { id: "sge2", label: "Add 1 L Lassi", command: "Add 1 L of lassi" },
+      { id: "sge3", label: "Contextual half transform", command: "Make lassi half" },
+    ],
+  },
 ];
 
-const GROCERY_SCENARIO: GuidedScenario = {
-  id: "scenario-g",
-  title: "General store — Variant ambiguity & bilingual billing",
-  initialState: "Switch Business profile to General store",
-  expectedDefault: "Clarifies ₹50 pack cleanly without guessing, then prepares bill",
-  steps: [
-    { id: "g1", label: "Ambiguous request", command: "do Good Day" },
-    { id: "g2", label: "Select ₹50 variant", command: "pachaas wala" },
-    { id: "g3", label: "Add Basmati rice", command: "ek kilo basmati chawal daal do" },
-    { id: "g4", label: "Check total", command: "what is the current total?" },
-  ],
-};
+const GROCERY_SCENARIOS: GuidedScenario[] = [
+  {
+    id: "scenario-g",
+    title: "General store — Variant ambiguity & bilingual billing",
+    initialState: "Switch Business profile to General store",
+    expectedDefault: "Selects the ₹50 pack (2 × ₹50 = ₹100) + 1 kg rice (₹120) -> Total ₹220.00",
+    steps: [
+      { id: "g1", label: "Ambiguous request", command: "do Good Day" },
+      { id: "g2", label: "Select ₹50 variant", command: "pachaas wala" },
+      { id: "g3", label: "Add Basmati rice", command: "ek kilo basmati chawal daal do" },
+      { id: "g4", label: "Check total", command: "what is the current total?" },
+    ],
+  },
+  {
+    id: "scenario-h",
+    title: "General store — Default COUNT, variant clarification & weight prompt",
+    initialState: "Starts from an empty General store cart",
+    expectedDefault: "1 Soap bar (₹35) + 1 Good Day ₹10 (₹45) + 1 kg Sugar (₹45) -> Total ₹90.00",
+    steps: [
+      { id: "h1", label: "Default 1 Soap bar", command: "Soap bar" },
+      { id: "h2", label: "Recover distorted variant + qty 1", command: "And one good date and rupees" },
+      { id: "h3", label: "Resolve ₹10 variant", command: "Ten rupees" },
+      { id: "h4", label: "Weight item asks qty", command: "Sugar" },
+      { id: "h5", label: "Provide 1 kg weight", command: "1 kg" },
+    ],
+  },
+];
 
 export function JudgeGuideView() {
   const shell = useStoreShellContext();
@@ -144,6 +170,43 @@ export function JudgeGuideView() {
     return kk.rateMinor === 100000 && sm.rateMinor === 1500;
   }, [catalogue, shell.activeStoreId]);
 
+  const universalExamples = useMemo(() => {
+    const massItem = catalogue.find((c) => c.dimension === "MASS");
+    const countItem = catalogue.find((c) => c.dimension === "COUNT");
+    const volItem = catalogue.find((c) => c.dimension === "VOLUME");
+    const out: Array<{ id: string; label: string; command: string; rateNote: string }> = [];
+    if (massItem) {
+      const rate = formatMinorCurrency(massItem.rateMinor, currency, scale, locale);
+      out.push({
+        id: "u-mass",
+        label: `Add 1 kg ${massItem.label}`,
+        command: `Add 1 kg ${massItem.label}`,
+        rateNote: `Active rate: ${rate} / ${massItem.priceBasisQty === 1000 ? "1 kg" : `${massItem.priceBasisQty} ${massItem.displayUnit}`}`,
+      });
+    }
+    if (countItem) {
+      const unitWord = countItem.displayUnit === "box" ? "box" : countItem.displayUnit === "packet" ? "packet" : "pieces";
+      const countQty = countItem.displayUnit === "piece" ? 2 : 1;
+      const expected = formatMinorCurrency(countItem.rateMinor * countQty, currency, scale, locale);
+      out.push({
+        id: "u-count",
+        label: `Add ${countQty} ${unitWord} ${countItem.label}`,
+        command: `Add ${countQty} ${unitWord} ${countItem.label}`,
+        rateNote: `Expected: ${expected}`,
+      });
+    }
+    if (volItem) {
+      const halfExpected = formatMinorCurrency(Math.round(volItem.rateMinor / 2), currency, scale, locale);
+      out.push({
+        id: "u-vol",
+        label: `Add half litre ${volItem.label}`,
+        command: `Add half a litre of ${volItem.label}`,
+        rateNote: `Expected (500 mL): ${halfExpected}`,
+      });
+    }
+    return out;
+  }, [catalogue, currency, locale, scale]);
+
   async function runPlaygroundText(text: string) {
     if (!playgroundCart || !shell.activeStoreId) return;
     setBusy(true);
@@ -192,7 +255,7 @@ export function JudgeGuideView() {
     window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1500);
   }
 
-  const scenarios = shell.activeStoreId === "grocery" ? [GROCERY_SCENARIO] : SWEETS_SCENARIOS;
+  const scenarios = shell.activeStoreId === "grocery" ? GROCERY_SCENARIOS : SWEETS_SCENARIOS;
 
   return (
     <ManagementPageFrame
@@ -230,13 +293,24 @@ export function JudgeGuideView() {
             <li>
               Use <Link href="/" className="font-semibold underline">Live Counter</Link> with a
               Chrome/Edge microphone (<strong className="font-semibold">Browser Speech</strong> or
-              optional <strong className="font-semibold">Local Whisper</strong> when running) or use{" "}
+              optional <strong className="font-semibold">Local Whisper</strong> when running; press{" "}
+              <kbd className="rounded border border-control-border bg-surface-muted px-1 py-0.5 font-mono text-[10px] font-semibold">F8</kbd>{" "}
+              on desktop to start or stop listening), or use{" "}
               <strong className="font-semibold">Type a command</strong> if mic access is blocked.
             </li>
             <li>
-              Complete checkout on Live Counter, test post-checkout{" "}
-              <strong className="font-semibold">Print receipt</strong> /{" "}
-              <strong className="font-semibold">Start new bill</strong>, then inspect{" "}
+              Complete silent checkout on Live Counter (<strong className="font-semibold">Cash</strong>:{" "}
+              <code className="font-mono">Give me the bill</code> →{" "}
+              <code className="font-mono">Cash</code> →{" "}
+              <code className="font-mono">Cash received</code> →{" "}
+              <code className="font-mono">Confirm sale</code>;{" "}
+              <strong className="font-semibold">Credit + customer creation</strong>:{" "}
+              <code className="font-mono">Credit</code> →{" "}
+              <code className="font-mono">Customer name Robin</code> →{" "}
+              <code className="font-mono">Create a new customer</code> →{" "}
+              <code className="font-mono">Confirm sale</code>), test post-checkout{" "}
+              <code className="font-mono">Print receipt</code> /{" "}
+              <code className="font-mono">Start a new bill</code>, then inspect{" "}
               <Link href="/overview" className="underline">Overview</Link>,{" "}
               <Link href="/inventory" className="underline">Inventory</Link>,{" "}
               <Link href="/customers" className="underline">Customers &amp; Books</Link>, and{" "}
@@ -327,6 +401,70 @@ export function JudgeGuideView() {
               </div>
             </section>
           ))}
+
+          {/* Universal Product Testing Templates */}
+          <section className="rounded-card border border-border bg-surface p-4">
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-foreground">
+                Universal Product Testing (Any Active Product)
+              </h3>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Select any active item or variant from Sweet shop or General store, or create your own
+                product under <Link href="/inventory" className="font-semibold underline">Inventory</Link>.
+                Commands resolve dynamically against the live store catalogue rather than fixed demo scripts.
+              </p>
+            </div>
+
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {[
+                ["Add item", "Add [qty] [unit] of [product]", "1 किलो [प्रोडक्ट] ऐड कर दो", "1 kg [product] add kar do"],
+                ["Remove / reduce", "Remove [qty] [unit] of [product]", "500 ग्राम [प्रोडक्ट] निकाल दो", "500 g [product] hata do"],
+                ["Set / math", "Make [product] half · Double [product]", "[प्रोडक्ट] का आधा कर दो", "[product] double kar do"],
+                ["Query / Undo / Bill", "How much [product] is in the cart? · What is the total? · Undo · Prepare checkout", "बिल कितना हुआ? · पिछला वापस करो · बिल बना दो", "Total kya hai? · Undo · Bill banao"],
+                [
+                  "Checkout & Post-Checkout (EN / HI / HG)",
+                  "Cash · UPI · Credit · Customer name Ramesh · Cash received · Confirm sale · Print receipt · Start a new bill",
+                  "कैश में कर दो · यूपीआई हो गया · रमेश के खाते में डाल दो · कैश मिल गया · बिल कन्फर्म कर दो · रसीद निकाल दो · अगला बिल शुरू करो",
+                  "Cash mein kar do · UPI ho gaya · Ramesh ke naam se bill banao · Cash mil gaya · Bill confirm kar do · Agla bill shuru karo",
+                ],
+              ].map(([op, en, hi, hg]) => (
+                <div key={op} className="rounded-control border border-border bg-background p-2.5 text-[11px]">
+                  <p className="font-semibold text-foreground">{op}</p>
+                  <p className="mt-0.5 text-muted-foreground"><span className="font-medium text-foreground">EN:</span> {en}</p>
+                  <p className="text-muted-foreground"><span className="font-medium text-foreground">HI:</span> {hi}</p>
+                  <p className="text-muted-foreground"><span className="font-medium text-foreground">HG:</span> {hg}</p>
+                </div>
+              ))}
+            </div>
+
+            {universalExamples.length > 0 && (
+              <div className="mt-3 space-y-1.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Live examples from active store rates (text playground only; not physical mic accuracy)
+                </p>
+                {universalExamples.map((ex) => (
+                  <div
+                    key={ex.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-background px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-foreground">{ex.command}</p>
+                      <p className="text-[11px] text-muted-foreground">{ex.rateNote}</p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy || !playgroundCart}
+                      onClick={() => void runPlaygroundText(ex.command)}
+                      className="inline-flex min-h-8 items-center gap-1 rounded-control bg-primary px-2.5 text-xs font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-45"
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      <span>Run text</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
 
         {/* Isolated Text-mode Testing Playground */}

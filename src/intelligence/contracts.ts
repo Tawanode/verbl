@@ -19,6 +19,7 @@ export const commandRequestSchema = z.strictObject({
     .max(MAX_COMMAND_CHARS, "Command exceeds the 500-character limit.")
     .refine((value) => value.trim().length > 0, "Enter or speak a billing command."),
   locale: z.string().trim().min(2).max(16).default("en-IN"),
+  activeClarificationId: idSchema.optional(),
 });
 
 export type CommandRequest = z.infer<typeof commandRequestSchema>;
@@ -75,6 +76,7 @@ export type ParsedClause =
       spokenPriceMinor?: number;
       contextualRef?: ContextualRefKind;
       uncertainNumber?: UncertainNumberSpec;
+      unresolvedUnitToken?: string;
     }
   | {
       kind: "SET_QUANTITY";
@@ -137,6 +139,8 @@ export type ParsedClause =
       clauseIndex: number;
       raw: string;
       phrase?: string;
+      unit?: string;
+      optionIndex?: number;
       selector: TargetSelector;
       contextualRef?: ContextualRefKind;
     }
@@ -145,6 +149,8 @@ export type ParsedClause =
       clauseIndex: number;
       raw: string;
       phrase?: string;
+      discardAll?: boolean;
+      targetActive?: boolean;
       contextualRef?: ContextualRefKind;
     }
   | {
@@ -161,7 +167,7 @@ export type ParsedClause =
       kind: "QUERY_CART";
       clauseIndex: number;
       raw: string;
-      queryType: "total" | "item_count" | "item_quantity";
+      queryType: "total" | "item_count" | "item_quantity" | "item_price";
       phrase?: string;
       selector?: TargetSelector;
       contextualRef?: ContextualRefKind;

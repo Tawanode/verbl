@@ -129,6 +129,7 @@ export const counterApi = {
       expectedVersion: number;
       text: string;
       locale: SpeechLocale | string;
+      activeClarificationId?: string;
     },
   ): Promise<CommandApiResponse> {
     return requestJson<CommandApiResponse>(

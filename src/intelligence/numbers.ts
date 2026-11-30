@@ -266,14 +266,54 @@ const CARDINALS: Record<string, number> = {
   "अडसठ": 68,
   "निन्यानवे": 99,
   "निन्यानबे": 99,
+
+  // English number words recognized in Devanagari (Browser STT hi-IN)
+  "जीरो": 0,
+  "ज़ीरो": 0,
+  "वन": 1,
+  "टू": 2,
+  "थ्री": 3,
+  "फोर": 4,
+  "फ़ोर": 4,
+  "फाइव": 5,
+  "फ़ाइव": 5,
+  "सिक्स": 6,
+  "सेवन": 7,
+  "एट": 8,
+  "नाइन": 9,
+  "टेन": 10,
+  "इलेवन": 11,
+  "ट्वेल्व": 12,
+  "थर्टीन": 13,
+  "फोर्टीन": 14,
+  "फ़ोर्टीन": 14,
+  "फिफ्टीन": 15,
+  "फ़िफ़्टीन": 15,
+  "सिक्सटीन": 16,
+  "सेवनटीन": 17,
+  "एटीन": 18,
+  "नाइनटीन": 19,
+  "ट्वेंटी": 20,
+  "थर्टी": 30,
+  "फोर्टी": 40,
+  "फ़ोर्टी": 40,
+  "फिफ्टी": 50,
+  "फ़िफ्टी": 50,
+  "सिक्स्टी": 60,
+  "सेवंटी": 70,
+  "एटी": 80,
+  "नाइंटी": 90,
 };
 
 const MULTIPLIERS: Record<string, number> = {
   hundred: 100,
+  "हंड्रेड": 100,
   sau: 100,
   sow: 100,
   "सौ": 100,
   thousand: 1000,
+  "थाउजेंड": 1000,
+  "थाउज़ेंड": 1000,
   hazaar: 1000,
   hazar: 1000,
   hajaar: 1000,
@@ -294,6 +334,16 @@ const TENS_WORDS = new Set([
   "seventy",
   "eighty",
   "ninety",
+  "ट्वेंटी",
+  "थर्टी",
+  "फोर्टी",
+  "फ़ोर्टी",
+  "फिफ्टी",
+  "फ़िफ्टी",
+  "सिक्स्टी",
+  "सेवंटी",
+  "एटी",
+  "नाइंटी",
 ]);
 
 const ONES_WORDS = new Set([
@@ -306,15 +356,29 @@ const ONES_WORDS = new Set([
   "seven",
   "eight",
   "nine",
+  "वन",
+  "टू",
+  "थ्री",
+  "फोर",
+  "फ़ोर",
+  "फाइव",
+  "फ़ाइव",
+  "सिक्स",
+  "सेवन",
+  "एट",
+  "नाइन",
 ]);
 
 const SINGLE_FRACTIONS: Record<string, Rational> = {
   quarter: { numerator: 1, denominator: 4 },
+  "क्वार्टर": { numerator: 1, denominator: 4 },
   paav: { numerator: 1, denominator: 4 },
   pav: { numerator: 1, denominator: 4 },
   "पाव": { numerator: 1, denominator: 4 },
 
   half: { numerator: 1, denominator: 2 },
+  "हाफ": { numerator: 1, denominator: 2 },
+  "हाफ़": { numerator: 1, denominator: 2 },
   adha: { numerator: 1, denominator: 2 },
   aadha: { numerator: 1, denominator: 2 },
   adhaa: { numerator: 1, denominator: 2 },
@@ -385,6 +449,23 @@ const MULTI_WORD_FRACTIONS: [string[], Rational][] = [
   [["a", "quarter"], { numerator: 1, denominator: 4 }],
   [["one", "half"], { numerator: 1, denominator: 2 }],
   [["a", "half"], { numerator: 1, denominator: 2 }],
+  [["वन", "एंड", "ए", "क्वार्टर"], { numerator: 5, denominator: 4 }],
+  [["वन", "एंड", "अ", "क्वार्टर"], { numerator: 5, denominator: 4 }],
+  [["वन", "एंड", "क्वार्टर"], { numerator: 5, denominator: 4 }],
+  [["वन", "एंड", "ए", "हाफ"], { numerator: 3, denominator: 2 }],
+  [["वन", "एंड", "अ", "हाफ"], { numerator: 3, denominator: 2 }],
+  [["वन", "एंड", "हाफ"], { numerator: 3, denominator: 2 }],
+  [["टू", "एंड", "ए", "हाफ"], { numerator: 5, denominator: 2 }],
+  [["टू", "एंड", "अ", "हाफ"], { numerator: 5, denominator: 2 }],
+  [["टू", "एंड", "हाफ"], { numerator: 5, denominator: 2 }],
+  [["थ्री", "क्वार्टर्स"], { numerator: 3, denominator: 4 }],
+  [["थ्री", "क्वार्टर"], { numerator: 3, denominator: 4 }],
+  [["वन", "क्वार्टर"], { numerator: 1, denominator: 4 }],
+  [["ए", "क्वार्टर"], { numerator: 1, denominator: 4 }],
+  [["अ", "क्वार्टर"], { numerator: 1, denominator: 4 }],
+  [["वन", "हाफ"], { numerator: 1, denominator: 2 }],
+  [["ए", "हाफ"], { numerator: 1, denominator: 2 }],
+  [["अ", "हाफ"], { numerator: 1, denominator: 2 }],
 ];
 
 function gcd(a: bigint, b: bigint): bigint {
@@ -493,7 +574,7 @@ function matchCompositionalInteger(tokens: readonly string[], index: number): { 
     let consumed = 1;
     // Optional trailing "and" + sub-unit (e.g. "hundred and fifty")
     let subIdx = index + consumed;
-    if (tokens[subIdx] === "and") subIdx += 1;
+    if (tokens[subIdx] === "and" || tokens[subIdx] === "एंड") subIdx += 1;
     if (total === 1000) {
       const sub = matchCompositionalInteger(tokens, subIdx);
       if (sub && sub.value > 0 && sub.value < 1000) {
@@ -522,7 +603,7 @@ function matchCompositionalInteger(tokens: readonly string[], index: number): { 
     let total = head.value * mult;
     cursor += 1;
 
-    if (tokens[cursor] === "and") cursor += 1;
+    if (tokens[cursor] === "and" || tokens[cursor] === "एंड") cursor += 1;
 
     if (mult === 1000) {
       const rest = matchCompositionalInteger(tokens, cursor);

@@ -56,7 +56,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    env: { DATABASE_PATH: ":memory:" },
+    env: { DATABASE_PATH: ":memory:", NEXT_PUBLIC_VERBL_E2E: "1" },
     command: `node node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port ${port}`,
     url: `${baseURL}/api/v1/health`,
     reuseExistingServer: false,

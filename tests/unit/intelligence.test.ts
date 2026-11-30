@@ -236,7 +236,7 @@ describe("M3 pure NLP normalization, numbers, units, parser and matcher", () => 
       kind: "EXACT",
       entry: { variantId: "sweets-S20" },
     });
-    expect(matchCatalogue("kaju katlee", sampleCatalogue)).toMatchObject({
+    expect(matchCatalogue("kaju katly", sampleCatalogue)).toMatchObject({
       kind: "FUZZY",
       candidates: [{ variantId: "sweets-S01" }],
     });

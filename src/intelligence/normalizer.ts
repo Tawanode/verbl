@@ -157,6 +157,7 @@ export function normalizeText(input: string): string {
     .replace(/₹/g, " ₹ ")
     .replace(/%/g, " % ")
     .replace(/[!?\u0964"'()[\]{}]+/g, " ")
+    .replace(/\.+(?=\s|$)/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 
@@ -194,8 +195,8 @@ export function transliterateDevanagariWord(word: string): string {
       } else if (next && next in DEVANAGARI_MATRAS) {
         out += DEVANAGARI_MATRAS[next];
         i += 1;
-      } else if (i < chars.length - 1 && next !== "ं" && next !== "ँ") {
-        // Inherent schwa inside words
+      } else if (i < chars.length - 1) {
+        // Inherent schwa inside words (including before anusvara/chandrabindu, e.g. कलाकंद -> kalakand)
         out += "a";
       }
       continue;
